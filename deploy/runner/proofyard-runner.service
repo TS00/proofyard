@@ -1,0 +1,41 @@
+# Proofyard verifier runner: systemd user unit for ce on spark-1507 (Linger=yes).
+# Installed by deploy/runner/push.sh to ~/.config/systemd/user/proofyard-runner.service.
+#
+# The limits below need the delegation drop-in /etc/systemd/system/user@1001.service.d/delegate.conf
+# (Delegate=cpu cpuset io memory pids), verified by S2. Each job container is further capped by its
+# own podman flags (6 GiB, 4 CPUs on 10-13, 512 pids), which `proofyard-runner selftest` proves.
+# NoNewPrivileges is deliberately absent: rootless podman needs the setuid newuidmap/newgidmap.
+
+[Unit]
+Description=Proofyard sandboxed verifier runner
+Documentation=file://%h/.local/opt/proofyard-runner/current/packages/runner/README.md
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=900
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/opt/proofyard-runner/current
+Environment=PROOFYARD_CONFIG=%h/.config/proofyard/runner.json
+Environment=PATH=%h/.local/opt/node/bin:/usr/local/bin:/usr/bin:/bin
+Environment=NODE_ENV=production
+ExecStartPre=%h/.local/opt/node/bin/node %h/.local/opt/proofyard-runner/current/packages/runner/bin/proofyard-runner.js check
+ExecStart=%h/.local/opt/node/bin/node %h/.local/opt/proofyard-runner/current/packages/runner/bin/proofyard-runner.js run
+Restart=on-failure
+RestartSec=20
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=60
+
+MemoryMax=8G
+MemorySwapMax=0
+CPUQuota=400%
+AllowedCPUs=10-14
+IOWeight=20
+Nice=10
+TasksMax=1024
+UMask=0077
+
+[Install]
+WantedBy=default.target

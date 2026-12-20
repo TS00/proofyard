@@ -1,0 +1,14 @@
+export * from './hmac.js';
+export * from './protocol.js';
+export { ApiClient, HttpError, isRetryable, checkBaseUrl } from './client.js';
+export { HostGuard, parseMemAvailable, parsePsiSomeAvg10, GIB } from './host-guard.js';
+export { SANDBOX, buildPodmanArgs, harnessCommand, sanitizedEnv, PodmanDriver, LogCapture, safeJobPath, PHASES } from './sandbox.js';
+export { validateRelativePath, checkFileList, assembleSubmission, writeSubmission, assertPlainTree, filesFromDir, SubmissionError } from './submission.js';
+export { parseResult, parseNativeResult, classifyRun, mergeOutcome, buildCore, readResultFile, archName, VerdictError, RESERVED_CHECKS } from './verdict.js';
+export { harnessSha256, harnessManifest, HarnessError } from './harness-hash.js';
+export { executeJob, finalizeLog } from './job.js';
+export { ReceiptChain, JobFileStore } from './chain.js';
+export { loadSigningKey, loadHmacSecret, readSecretFile, SecretFileError } from './keys.js';
+export { loadRunnerConfig, loadChallenges, loadImagePins, normalizeChallenge, RUNNER_DEFAULTS, ConfigError } from './config.js';
+export { Runner, signResult, RUNNER_VERSION } from './runner.js';
+export { runSelftest, assessPosture, matchesExpectation } from './selftest.js';
