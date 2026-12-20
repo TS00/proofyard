@@ -7,3 +7,5 @@ coverage/
 *.pem
 !packages/receipts/test/fixtures/**/*.pem
 .DS_Store
+test-results/
+playwright-report/
