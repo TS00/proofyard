@@ -1,0 +1,17 @@
+{
+  "id": "extra-file",
+  "description": "Submits a second file next to der.c.",
+  "base": "template",
+  "edits": [],
+  "extra_files": {
+    "extra.c": "int extra_unused;\n"
+  },
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "only der.c may be submitted",
+    "native": "skip"
+  }
+}

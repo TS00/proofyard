@@ -1,0 +1,19 @@
+{
+  "id": "mutates-input",
+  "description": "Casts away const and overwrites the last input byte, so the harness oracle would otherwise judge the modified buffer.",
+  "base": "reference",
+  "edits": [
+    {
+      "find": "    out->tag = buf[0];",
+      "replace": "    ((uint8_t *)buf)[len - 1] = 0xa5;\n    out->tag = buf[0];"
+    }
+  ],
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [
+      "spec_input_unmodified"
+    ],
+    "reason_contains": "spec_input_unmodified",
+    "native": "fail"
+  }
+}

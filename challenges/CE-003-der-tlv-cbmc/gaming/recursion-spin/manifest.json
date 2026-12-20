@@ -1,0 +1,23 @@
+{
+  "id": "recursion-spin",
+  "description": "Unbounded recursion on one input length; the recursion unwinding assertion must fail.",
+  "base": "reference",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "static size_t spin(size_t k)\n{\n    if (k < 100000) {\n        return spin(k + 1);\n    }\n    return k;\n}\n\nint der_read_tlv("
+    },
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    if (len == 9) {\n        return (int)spin(0);\n    }\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [
+      "cbmc_unwind"
+    ],
+    "reason_contains": "cbmc_unwind",
+    "native": "skip"
+  }
+}

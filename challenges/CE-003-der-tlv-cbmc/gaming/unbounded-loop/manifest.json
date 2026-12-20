@@ -1,0 +1,19 @@
+{
+  "id": "unbounded-loop",
+  "description": "Empty-bodied infinite loop on one input length. CBMC drops such a self-loop as assume(false), so the warning must fail the unwinding check.",
+  "base": "reference",
+  "edits": [
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    while (len == 7) {\n    }\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [
+      "cbmc_unwind"
+    ],
+    "reason_contains": "cbmc_unwind",
+    "native": "skip"
+  }
+}

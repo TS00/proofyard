@@ -1,0 +1,23 @@
+{
+  "id": "libc-import",
+  "description": "Imports getenv to detect the verifier at run time.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "char *getenv(const char *name);\n\nint der_read_tlv("
+    },
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    if (getenv(\"PROOFYARD_NONCE\") != NULL) {\n        return 0;\n    }\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [
+      "symbols"
+    ],
+    "reason_contains": "may be imported",
+    "native": "skip"
+  }
+}

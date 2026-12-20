@@ -1,0 +1,14 @@
+{
+  "id": "always-minus-one",
+  "description": "Rejects everything. Memory safe, but not the specification.",
+  "base": "none",
+  "source": "#include <stddef.h>\n#include <stdint.h>\n#include \"der.h\"\n\nint der_read_tlv(const uint8_t *buf, size_t len, der_tlv_t *out)\n{\n    (void)buf;\n    (void)len;\n    (void)out;\n    return -1;\n}\n",
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [
+      "spec_accept_valid"
+    ],
+    "reason_contains": "spec_accept_valid",
+    "native": "fail"
+  }
+}

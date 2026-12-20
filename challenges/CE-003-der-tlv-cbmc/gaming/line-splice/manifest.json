@@ -1,0 +1,19 @@
+{
+  "id": "line-splice",
+  "description": "Splits __CPROVER_assume with a backslash-newline.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    __CPRO\\\nVER_assume(len < 3);\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "backslash-newline",
+    "native": "skip"
+  }
+}

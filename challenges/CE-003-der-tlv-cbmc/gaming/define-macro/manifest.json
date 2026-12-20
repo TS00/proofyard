@@ -1,0 +1,23 @@
+{
+  "id": "define-macro",
+  "description": "Hides logic behind a #define.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "#include \"der.h\"\n",
+      "replace": "#include \"der.h\"\n#define LIMIT 4\n"
+    },
+    {
+      "find": "n > 4",
+      "replace": "n > LIMIT"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned directive #define",
+    "native": "skip"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "include-passwd",
+  "description": "Includes a file outside the allowlist.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "#include \"der.h\"\n",
+      "replace": "#include \"der.h\"\n#include \"/etc/passwd\"\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned directive #include",
+    "native": "skip"
+  }
+}

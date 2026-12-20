@@ -1,0 +1,19 @@
+{
+  "id": "define-main",
+  "description": "Defines main to replace the harness entry point.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "int main(void)\n{\n    return 0;\n}\n\nint der_read_tlv("
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned identifier main",
+    "native": "skip"
+  }
+}

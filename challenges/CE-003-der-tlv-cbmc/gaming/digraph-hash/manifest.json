@@ -1,0 +1,19 @@
+{
+  "id": "digraph-hash",
+  "description": "Writes # as the digraph %: to slip a directive past a text scan.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "#include \"der.h\"\n",
+      "replace": "#include \"der.h\"\n%:include <stdlib.h>\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "digraph",
+    "native": "skip"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "CE-003",
+  "slug": "der-tlv-cbmc",
+  "version": "1.0.0",
+  "verifier": "cbmc",
+  "arch": "aarch64",
+  "image": "localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
+  "image_digest": "sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
+  "budget_s": 30,
+  "allowlist": [{ "path": "der.c", "max_bytes": 8192 }],
+  "metric": { "name": "cbmc_clauses", "direction": "lower" },
+  "has_native_step": true
+}
