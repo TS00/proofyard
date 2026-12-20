@@ -11,3 +11,4 @@ coverage/
 # Pinned release artifacts fetched by images/build.sh
 images/kani/*.tar.gz
 images/verus/*.zip
+.data/

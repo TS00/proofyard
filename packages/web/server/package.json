@@ -1,0 +1,24 @@
+{
+  "name": "@proofyard/web-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Proofyard web server: REST API, runner endpoints, MCP",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "main": "./src/app.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.20.0",
+    "@proofyard/receipts": "^0.1.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "helmet": "^9.0.0",
+    "zod": "^4.6.7"
+  }
+}
