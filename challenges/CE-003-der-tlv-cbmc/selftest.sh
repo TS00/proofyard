@@ -7,7 +7,7 @@
 # verification jobs on the host never overlap. Exit 0 only if every row passes.
 set -u
 
-IMAGE_DIGEST="sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f"
+IMAGE_DIGEST="sha256:ab0b928190846fb0a21af7753510338144877d9bf2017a4d87c47cbc271191f2"
 IMAGE="localhost/proofyard-kani@${IMAGE_DIGEST}"
 LOCK=/tmp/proofyard-ce-verify.lock
 HERE=$(cd "$(dirname "$0")" && pwd)

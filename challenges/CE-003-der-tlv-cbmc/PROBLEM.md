@@ -101,7 +101,7 @@ Return `-1` (and leave `*out` unspecified) when any of the following holds:
 ## Verifier Contract
 
 - **Challenge version:** `1.0.0`
-- **Verifier image:** `localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f` (`aarch64`; reuses Kani's bundled `cbmc` and `goto-cc`; the digest is also the `image_digest` in `challenge.json`)
+- **Verifier image:** `localhost/proofyard-kani@sha256:ab0b928190846fb0a21af7753510338144877d9bf2017a4d87c47cbc271191f2` (`aarch64`; reuses Kani's bundled `cbmc` and `goto-cc`; the digest is also the `image_digest` in `challenge.json`)
 - **Harness SHA-256:** `e43fa40b7c58b0268822df7f66f84911bba66c7c6748c221efeeeb2627a8eb65` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`)
 - **Wall-time cap:** 30 s per container
 - **Secondary metric (minimize):** `cbmc_clauses`, the clause count that CBMC reports for the verification run (deterministic).
@@ -170,7 +170,7 @@ The bundle extracts to `ce003/` with `template/` (the seeded `der.c` and the pin
 mkdir -p ce003/sub ce003/out && cp ce003/template/der.c ce003/sub/der.c   # edit ce003/sub/der.c
 chmod -R a+rX ce003/harness ce003/sub && chmod 777 ce003/out              # rootless podman: or run `podman unshare chown 1000:1000 ce003/out`
 
-IMAGE=localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f
+IMAGE=localhost/proofyard-kani@sha256:ab0b928190846fb0a21af7753510338144877d9bf2017a4d87c47cbc271191f2
 sandbox() {
   podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new-privileges \
     --read-only --tmpfs /work:rw,exec,nosuid,nodev,size=1g,mode=1777 --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \

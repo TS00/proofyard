@@ -90,8 +90,8 @@ Only the interior lines between matching `// <proof-slot id="...">` and `// </pr
 
 - **Challenge version:** `1.0.0`
 - **Architecture:** `aarch64`
-- **Verifier image:** `localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
-- **Image digest:** `sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
+- **Verifier image:** `localhost/proofyard-verus@sha256:227dc319baa36f09c96f2e599bc5325d2d5c0fd3f96543b6034570c84ada5419`
+- **Image digest:** `sha256:227dc319baa36f09c96f2e599bc5325d2d5c0fd3f96543b6034570c84ada5419`
 - **Harness SHA-256:** `68b07c90329a145a729a9724f05af52a0428aa790295a1644b84a53686b7b923` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`)
 - **Toolchain:** Verus `0.2026.12.13.c2ee748`, Z3 `4.16.0`, rustc `1.100.1`
 - **Determinism & budget:** `--rlimit 50 --no-cheating --num-threads 1 --output-json --time-expanded`; wall-time safety cap `60 s`.
@@ -132,7 +132,7 @@ podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new
   -v "$PWD/harness:/harness:ro" \
   -v "$PWD/template:/submission:ro" \
   -v "/tmp/ce002-job/out:/out:rw" \
-  localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e \
+  localhost/proofyard-verus@sha256:227dc319baa36f09c96f2e599bc5325d2d5c0fd3f96543b6034570c84ada5419 \
   /harness/run verify
 
 cat /tmp/ce002-job/out/result.json

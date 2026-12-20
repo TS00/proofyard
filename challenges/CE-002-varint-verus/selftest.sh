@@ -13,8 +13,8 @@ set -euo pipefail
 
 CHALLENGE_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$CHALLENGE_DIR/../.." && pwd)"
-IMAGE="localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e"
-IMAGE_DIGEST="sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e"
+IMAGE="localhost/proofyard-verus@sha256:227dc319baa36f09c96f2e599bc5325d2d5c0fd3f96543b6034570c84ada5419"
+IMAGE_DIGEST="sha256:227dc319baa36f09c96f2e599bc5325d2d5c0fd3f96543b6034570c84ada5419"
 RUNNER_HOST="${RUNNER_HOST:?Set RUNNER_HOST (e.g. ce@<runner-host>)}"
 CPUSET="${CPUSET:-0-3}"
 REMOTE_TMP="${REMOTE_TMP:-/tmp/proofyard-test-ce002}"

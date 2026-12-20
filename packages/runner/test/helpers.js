@@ -8,8 +8,8 @@ import { submissionHash } from '../src/protocol.js';
 import { harnessSha256 } from '../src/harness-hash.js';
 
 export const SECRET = 'test-secret-0123456789abcdef0123456789abcdef';
-export const KANI_DIGEST = 'sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f';
-export const VERUS_DIGEST = 'sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e';
+export const KANI_DIGEST = 'sha256:ab0b928190846fb0a21af7753510338144877d9bf2017a4d87c47cbc271191f2';
+export const VERUS_DIGEST = 'sha256:227dc319baa36f09c96f2e599bc5325d2d5c0fd3f96543b6034570c84ada5419';
 export const KANI_TOOLCHAIN = { kani: '0.68.0', cbmc: '6.11.0', rustc: '1.100.1', gcc: '13.3.0' };
 
 export async function tmp(prefix = 'pyr-') {

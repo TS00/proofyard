@@ -105,8 +105,8 @@ rule below, and add private helpers, impls and tests that the gate allows.
 | Item | Value |
 | --- | --- |
 | Challenge version | `1.0.0` |
-| Verifier image | `localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f` (arm64) |
-| Image digest | `sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f` |
+| Verifier image | `localhost/proofyard-kani@sha256:ab0b928190846fb0a21af7753510338144877d9bf2017a4d87c47cbc271191f2` (arm64) |
+| Image digest | `sha256:ab0b928190846fb0a21af7753510338144877d9bf2017a4d87c47cbc271191f2` |
 | Toolchain | Kani 0.68.0 (CBMC 6.11.0), Rust 1.100.1, proptest 1.12.0 (vendored) |
 | Harness SHA-256 | `8c51ad4be06e645365cf9755bda1eb5715e0b1a38495842a84c22ccac35641f2` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`) |
 | Wall-time cap | 120 s per container (the reference takes about 9 s for `verify` and 8 s for `native`) |
@@ -215,7 +215,7 @@ podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new
   --ulimit nofile=1024:1024 --ulimit fsize=268435456 --timeout=120 --user 1000:1000 \
   -e LC_ALL=C -e TZ=UTC -e SOURCE_DATE_EPOCH=0 -e CARGO_NET_OFFLINE=true \
   -v "$PWD/ce001/harness:/harness:ro" -v "$PWD/job/sub:/submission:ro" -v "$PWD/job/out:/out:rw" \
-  localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f \
+  localhost/proofyard-kani@sha256:ab0b928190846fb0a21af7753510338144877d9bf2017a4d87c47cbc271191f2 \
   /harness/run CE-001 all
 
 cat job/out/result.json
