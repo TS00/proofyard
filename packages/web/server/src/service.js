@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { canonicalize, sha256Hex, verifyReceipt } from '@proofyard/receipts';
 import { transaction } from './db.js';
 import { ApiError } from './errors.js';
-import { runPreGate } from './gate.js';
+import { preGateViolations } from './gate.js';
 import { publicView } from './challenges.js';
 
 export const HANDLE_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{2,31}$/;
@@ -197,7 +197,7 @@ export function createService({ db, config, challenges, runnerKey, now = Date.no
         if (size === 0) throw new ApiError(400, 'empty_file', `${path} is empty`);
         if (size > max) throw new ApiError(413, 'file_too_large', `${path} is ${size} bytes; the cap is ${max}`, { path, size, max_bytes: max });
       }
-      const violations = challenge.allowlist.flatMap(({ path }) => runPreGate(challenge.compiledGate, path, files[path]).violations);
+      const violations = preGateViolations(challenge, files);
       if (violations.length) {
         throw new ApiError(422, 'gate_rejected', 'submission failed the pre-gate; it was not queued', { violations });
       }

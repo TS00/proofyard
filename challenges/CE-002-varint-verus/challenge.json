@@ -2,12 +2,15 @@
   "id": "CE-002",
   "slug": "varint-verus",
   "version": "1.0.0",
+  "title": "Prove a LEB128 varint decoder and encoder correct in Verus",
   "verifier": "verus",
   "arch": "aarch64",
+  "image_repo": "ghcr.io/ts00/proofyard-verus",
   "image": "localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e",
   "image_digest": "sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e",
+  "harness_sha256": "e4c49582161198ff00c0b94e76baf511ab5c8d91d3219cc1b93e4263550a904b",
+  "timeout_s": 60,
   "budget_s": 60,
-  "rlimit": 50,
   "allowlist": [
     {
       "path": "src/lib.rs",
@@ -16,9 +19,11 @@
   ],
   "metric": {
     "name": "rlimit",
-    "direction": "lower"
+    "direction": "min",
+    "unit": "rlimit"
   },
   "has_native_step": false,
+  "rlimit": 50,
   "proof_slots": [
     "lemmas",
     "decode-init",

@@ -1,7 +1,10 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { join, relative, sep } from 'node:path';
 import { compileGate } from './gate.js';
 import { createTarGz } from './tar.js';
+
+const requireModule = createRequire(import.meta.url);
 
 const word = (w) => ({ pattern: `\\b${w}\\b`, label: w });
 const bang = (w) => ({ pattern: `\\b${w}\\s*!`, label: `${w}!` });
@@ -134,6 +137,19 @@ export function reproCommand(ch) {
   ].join('\n');
 }
 
+/**
+ * A challenge directory may ship `gate.mjs`, the same static gate its harness runs inside the image
+ * (`checkSubmission(files) -> {ok, reason, checks}`). When present it replaces the built-in regex gate,
+ * so the droplet and the verifier can never disagree about what is rejected.
+ */
+function loadPreGate(dir) {
+  const file = dir && join(dir, 'gate.mjs');
+  if (!file || !existsSync(file)) return null;
+  const mod = requireModule(file);
+  if (typeof mod.checkSubmission !== 'function') throw new Error(`${file} must export checkSubmission(files)`);
+  return mod.checkSubmission;
+}
+
 /** Loads every `challenges/CE-NNN-*` directory merged over the built-in definitions. */
 export function loadChallenges(challengesDir) {
   const found = new Map();
@@ -157,6 +173,7 @@ export function loadChallenges(challengesDir) {
       ...ch,
       dir,
       compiledGate: compileGate(ch.gate),
+      preGate: loadPreGate(dir),
       problemMd: problemFile && existsSync(problemFile) ? readFileSync(problemFile, 'utf8') : '',
     });
   }

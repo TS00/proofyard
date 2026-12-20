@@ -29,6 +29,72 @@ async function removeJobDir(driver, dir) {
 }
 
 /**
+ * Runs phase 1 (`verify`) and, when the challenge has a native step and phase 1 passed, phase 2 in a fresh
+ * container, against the submission already written to `subDir`. Returns {kind: 'merged', merged},
+ * {kind: 'aborted'} on shutdown, or {kind: 'error', ...} for infrastructure failures that yield no receipt.
+ */
+export async function runPhases({ challenge, subDir, jobDir, driver, capture, signal, elapsedMs }) {
+  const runPhase = async (phase, timeoutS, nonce) => {
+    const outDir = join(jobDir, `out-${phase}`);
+    await mkdir(outDir);
+    await driver.prepareOutDir(outDir);
+    const name = newContainerName(`${challenge.id}-${phase}`);
+    const argv = buildPodmanArgs({
+      image: challenge.image,
+      digest: challenge.digest,
+      timeoutS,
+      harnessDir: challenge.harness_dir,
+      subDir,
+      outDir,
+      command: harnessCommand(phase),
+      name,
+      nonce,
+    });
+    const run = await driver.run(argv, { name, timeoutS, signal });
+    capture.push(`== ${phase} exit=${run.exitCode ?? 'none'}${run.signal ? ` signal=${run.signal}` : ''} ==\n`);
+    capture.push(run.log);
+    const cls = classifyRun(run, { label: phase, timeoutS });
+    if (cls.kind !== 'ran') return cls;
+    const file = phase === 'verify' ? RESULT_FILE : NATIVE_RESULT_FILE;
+    await driver.reclaimResult(outDir, file);
+    try {
+      const doc = await readResultFile(outDir, file);
+      return { kind: 'ok', result: phase === 'verify' ? parseResult(doc) : parseNativeResult(doc, nonce) };
+    } catch (e) {
+      if (!(e instanceof VerdictError)) throw e;
+      return { kind: 'runner', reason: `${phase}: ${e.message}` };
+    }
+  };
+
+  let phase1;
+  try {
+    phase1 = await runPhase('verify', challenge.timeout_s);
+  } catch (e) {
+    return err('SANDBOX_FAILED', e.message, true);
+  }
+  if (phase1.kind === 'aborted') return { kind: 'aborted' };
+  if (phase1.kind === 'infra') return err('SANDBOX_FAILED', phase1.reason, true);
+
+  let native;
+  const passed = phase1.kind === 'ok' && phase1.result.verdict === 'PASS' && phase1.result.checks.every((c) => c.ok);
+  if (challenge.has_native_step && passed) {
+    const remainingS = Math.floor(challenge.timeout_s - elapsedMs() / 1000);
+    if (remainingS < 1) {
+      native = { kind: 'budget', reason: `native: no time left in the ${challenge.timeout_s} s budget` };
+    } else {
+      try {
+        native = await runPhase('native', remainingS, newNonce());
+      } catch (e) {
+        return err('SANDBOX_FAILED', e.message, true);
+      }
+      if (native.kind === 'aborted') return { kind: 'aborted' };
+      if (native.kind === 'infra') return err('SANDBOX_FAILED', native.reason, true);
+    }
+  }
+  return { kind: 'merged', merged: mergeOutcome({ phase1, native, fallbackToolchain: challenge.fallback_toolchain }) };
+}
+
+/**
  * Runs one job. Returns one of:
  *   {kind: 'result', core, log, started_at, wall_ms}   sign and deliver a receipt
  *   {kind: 'error', code, message, retryable}          no receipt; the server requeues or marks ERROR
@@ -91,65 +157,9 @@ export async function executeJob({ job, challenges, fetchFile, driver, jobsDir, 
     await chmod(subDir, 0o755);
     await writeSubmission(subDir, files);
 
-    const runPhase = async (phase, timeoutS, nonce) => {
-      const outDir = join(jobDir, `out-${phase}`);
-      await mkdir(outDir);
-      await driver.prepareOutDir(outDir);
-      const name = newContainerName(`${challenge.id}-${phase}`);
-      const argv = buildPodmanArgs({
-        image: challenge.image,
-        digest: challenge.digest,
-        timeoutS,
-        harnessDir: challenge.harness_dir,
-        subDir,
-        outDir,
-        command: harnessCommand(phase),
-        name,
-        nonce,
-      });
-      const run = await driver.run(argv, { name, timeoutS, signal });
-      capture.push(`== ${phase} exit=${run.exitCode ?? 'none'}${run.signal ? ` signal=${run.signal}` : ''} ==\n`);
-      capture.push(run.log);
-      const cls = classifyRun(run, { label: phase, timeoutS });
-      if (cls.kind !== 'ran') return cls;
-      const file = phase === 'verify' ? RESULT_FILE : NATIVE_RESULT_FILE;
-      await driver.reclaimResult(outDir, file);
-      try {
-        const doc = await readResultFile(outDir, file);
-        return { kind: 'ok', result: phase === 'verify' ? parseResult(doc) : parseNativeResult(doc, nonce) };
-      } catch (e) {
-        if (!(e instanceof VerdictError)) throw e;
-        return { kind: 'runner', reason: `${phase}: ${e.message}` };
-      }
-    };
-
-    let phase1;
-    try {
-      phase1 = await runPhase('verify', challenge.timeout_s);
-    } catch (e) {
-      return err('SANDBOX_FAILED', e.message, true);
-    }
-    if (phase1.kind === 'aborted') return { kind: 'aborted' };
-    if (phase1.kind === 'infra') return err('SANDBOX_FAILED', phase1.reason, true);
-
-    let native;
-    const passed = phase1.kind === 'ok' && phase1.result.verdict === 'PASS' && phase1.result.checks.every((c) => c.ok);
-    if (challenge.has_native_step && passed) {
-      const remainingS = Math.floor(challenge.timeout_s - elapsedMs() / 1000);
-      if (remainingS < 1) {
-        native = { kind: 'budget', reason: `native: no time left in the ${challenge.timeout_s} s budget` };
-      } else {
-        try {
-          native = await runPhase('native', remainingS, newNonce());
-        } catch (e) {
-          return err('SANDBOX_FAILED', e.message, true);
-        }
-        if (native.kind === 'aborted') return { kind: 'aborted' };
-        if (native.kind === 'infra') return err('SANDBOX_FAILED', native.reason, true);
-      }
-    }
-    const merged = mergeOutcome({ phase1, native, fallbackToolchain: challenge.fallback_toolchain });
-    const core = buildCore({ challenge, harnessSha256: harness, submissionSha256: job.submission_sha256, merged, arch });
+    const outcome = await runPhases({ challenge, subDir, jobDir, driver, capture, signal, elapsedMs });
+    if (outcome.kind !== 'merged') return outcome;
+    const core = buildCore({ challenge, harnessSha256: harness, submissionSha256: job.submission_sha256, merged: outcome.merged, arch });
     return { kind: 'result', core, log: finalizeLog(capture.toBuffer()), started_at, wall_ms: elapsedMs() };
   } finally {
     await removeJobDir(driver, jobDir);

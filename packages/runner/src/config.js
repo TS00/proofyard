@@ -134,7 +134,10 @@ export async function loadImagePins(path) {
   return pins;
 }
 
-/** Normalizes one merged definition (S7 names, plus the aliases image and budget_s). */
+/**
+ * Normalizes one merged definition (S7 names, plus the aliases image and budget_s). `image` is the local
+ * reference the runner executes; `image_repo` is the public name the server shows agents for local reproduction.
+ */
 export function normalizeChallenge(id, ch, pins = new Map()) {
   const where = `challenge ${id}`;
   if (!CHALLENGE_ID_RE.test(id)) throw new ConfigError(`${where}: bad id`);
@@ -143,7 +146,6 @@ export function normalizeChallenge(id, ch, pins = new Map()) {
   let digest = ch.image_digest ?? null;
   if (ch.image !== undefined) {
     const [r, d] = String(ch.image).split('@');
-    if (repo !== undefined && repo !== r && ch.image_repo !== RUNNER_DEFAULTS[id]?.image_repo) throw new ConfigError(`${where}: image and image_repo disagree`);
     repo = r;
     if (d !== undefined) {
       if (digest !== null && digest !== d) throw new ConfigError(`${where}: image digest and image_digest disagree`);

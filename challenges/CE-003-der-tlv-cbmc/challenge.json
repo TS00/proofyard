@@ -2,12 +2,25 @@
   "id": "CE-003",
   "slug": "der-tlv-cbmc",
   "version": "1.0.0",
+  "title": "Repair an ASN.1 DER TLV header parser and prove it with CBMC",
   "verifier": "cbmc",
   "arch": "aarch64",
+  "image_repo": "ghcr.io/ts00/proofyard-kani",
   "image": "localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
   "image_digest": "sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
+  "harness_sha256": "f7a5e7bd2c54e40c27da7b08e54d41f8c30a93c3ba86a5af632ae30e9821c721",
+  "timeout_s": 30,
   "budget_s": 30,
-  "allowlist": [{ "path": "der.c", "max_bytes": 8192 }],
-  "metric": { "name": "cbmc_clauses", "direction": "lower" },
+  "allowlist": [
+    {
+      "path": "der.c",
+      "max_bytes": 8192
+    }
+  ],
+  "metric": {
+    "name": "cbmc_clauses",
+    "direction": "min",
+    "unit": "clauses"
+  },
   "has_native_step": true
 }

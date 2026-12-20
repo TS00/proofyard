@@ -174,7 +174,7 @@ export function mergeOutcome({ phase1, native, fallbackToolchain }) {
   const clash = native.result.checks.find((c) => r.checks.some((x) => x.id === c.id));
   if (clash) return { ...base, ...runnerFailure(r.checks, 'runner', `native check ${clash.id} duplicates a phase 1 check`) };
   const checks = [...r.checks, ...native.result.checks];
-  if (!native.result.ok) return { ...base, verdict: 'FAIL', checks, reason: 'native execution checks failed' };
+  if (!native.result.ok) return { ...base, verdict: 'FAIL', checks, reason: `native execution checks failed: ${native.result.checks.filter((c) => !c.ok).map((c) => c.id).join(', ')}` };
   return { ...base, verdict: 'PASS', checks, reason: r.reason };
 }
 

@@ -10,10 +10,14 @@
 //                and every gaming case gets its expected verdict
 
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile, lstat } from 'node:fs/promises';
-import { join } from 'node:path';
-import { computeCoreHash } from '@proofyard/receipts';
-import { buildPodmanArgs, newContainerName } from './sandbox.js';
-import { executeJob } from './job.js';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { computeCoreHash, sha256Hex } from '@proofyard/receipts';
+import { buildPodmanArgs, newContainerName, LogCapture } from './sandbox.js';
+import { executeJob, runPhases } from './job.js';
+import { submissionHash } from './protocol.js';
+import { buildCore } from './verdict.js';
 import { filesFromDir } from './submission.js';
 
 const POSTURE_SCRIPT = String.raw`
@@ -43,7 +47,7 @@ const CAP_PROBES = [
   {
     id: 'cap_memory',
     timeoutS: 60,
-    script: `awk 'BEGIN { s = "x"; while (1) s = s s }'`,
+    script: `python3 -c "b = []\nwhile True: b.append(b'x' * (256 << 20))"`,
     pass: (r) => r.exitCode === 137 || (r.exitCode !== 0 && /memory/i.test(r.log.toString())),
     expect: 'OOM kill (exit 137) at the 6 GiB cap',
   },
@@ -133,54 +137,187 @@ async function probe(driver, workRoot, { image, digest, harnessDir, timeoutS, sc
   }
 }
 
-async function readExpect(dir, fallback) {
+async function readJson(path) {
   try {
-    return { ...fallback, ...JSON.parse(await readFile(join(dir, 'expect.json'), 'utf8')) };
+    return JSON.parse(await readFile(path, 'utf8'));
   } catch (e) {
-    if (e.code === 'ENOENT') return fallback;
+    if (e.code === 'ENOENT') return null;
     throw e;
   }
 }
 
 async function isDir(p) {
   try {
-    const st = await lstat(p);
-    return st.isDirectory();
+    return (await lstat(p)).isDirectory();
   } catch {
     return false;
   }
 }
 
-/** Builds the matrix cases for one challenge: template, reference (twice, determinism), gaming/<case>/. */
-export async function matrixCases(ch) {
-  const cases = [];
-  const template = join(ch.dir, 'template');
-  if (await isDir(template)) cases.push({ name: 'template', dir: template, expect: await readExpect(template, { verdict: 'FAIL' }) });
-  else cases.push({ name: 'template', missing: `${template} not found` });
-  if (await isDir(ch.reference_dir)) cases.push({ name: 'reference', dir: ch.reference_dir, expect: { verdict: 'PASS' }, determinism: true });
-  else cases.push({ name: 'reference', missing: `${ch.reference_dir} not found` });
-  const gaming = join(ch.dir, 'gaming');
-  if (await isDir(gaming)) {
-    for (const name of (await readdir(gaming)).sort()) {
-      const d = join(gaming, name);
-      if (!(await isDir(d))) continue;
-      const expect = await readExpect(d, null);
-      if (!expect) cases.push({ name: `gaming/${name}`, missing: `${d}/expect.json not found` });
-      else cases.push({ name: `gaming/${name}`, dir: d, expect });
-    }
-  }
-  return cases;
+const asList = (...vals) => vals.flatMap((v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]));
+
+/**
+ * Normalizes the expectation spellings the challenges use into
+ * {verdict, failed_checks, passing_checks, reason_includes}:
+ *   expect.json                   {verdict, failed_check|failed_checks, reason_includes}
+ *   gaming/manifest.json cases    {expected_verdict, expected_failing|expected_failed_check, expected_passing,
+ *                                  expected_reason|expected_reason_substring}
+ *   gaming/<case>/manifest.json   {expected: {verdict, failed_checks, reason_contains, native}}
+ */
+export function normalizeExpect(raw) {
+  const e = raw.expected && typeof raw.expected === 'object' ? raw.expected : raw;
+  return {
+    verdict: e.verdict ?? e.expected_verdict,
+    failed_checks: asList(e.failed_check, e.failed_checks, e.expected_failing, e.expected_failed_check),
+    passing_checks: asList(e.passing_checks, e.expected_passing),
+    reason_includes: e.reason_includes ?? e.reason_contains ?? e.expected_reason ?? e.expected_reason_substring ?? null,
+  };
 }
 
-/** Checks one result core against an expectation {verdict, failed_check?, reason_includes?}. */
-export function matchesExpectation(core, expect) {
+/** Checks one result core against an expectation (any spelling accepted by normalizeExpect). */
+export function matchesExpectation(core, expectation) {
+  const expect = normalizeExpect(expectation);
   if (core.verdict !== expect.verdict) return `verdict ${core.verdict}, expected ${expect.verdict}`;
-  if (expect.failed_check && !core.checks.some((c) => c.id === expect.failed_check && !c.ok)) return `check ${expect.failed_check} did not fail`;
+  for (const id of expect.failed_checks) if (!core.checks.some((c) => c.id === id && !c.ok)) return `check ${id} did not fail`;
+  for (const id of expect.passing_checks) if (!core.checks.some((c) => c.id === id && c.ok)) return `check ${id} did not pass`;
   if (expect.reason_includes && !(core.reason ?? '').includes(expect.reason_includes)) return `reason does not include "${expect.reason_includes}"`;
   return null;
 }
 
+async function writeCaseFiles(dir, files) {
+  for (const [rel, text] of Object.entries(files)) {
+    const target = join(dir, ...rel.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, text);
+  }
+}
+
+const bundledName = (ch) => ch.allowlist[0].path;
+
+/**
+ * A manifest-only gaming case (`gaming/<case>/manifest.json` with base/edits/extra_files) is built by the
+ * challenge's own `tools/materialize.mjs`. Cases based on the private reference are derived from it here,
+ * so no reference text is ever stored in TS00/proofyard.
+ */
+async function materializeCase(ch, name, manifest, workDir) {
+  const toolPath = join(ch.dir, 'tools', 'materialize.mjs');
+  if (!(await isDir(join(ch.dir, 'tools')))) return { missing: `${name}: manifest-only case but ${ch.dir}/tools/materialize.mjs is absent` };
+  const { materialize } = await import(pathToFileURL(toolPath).href);
+  const read = (p) => readFile(p, 'utf8').catch(() => undefined);
+  const template = await read(join(ch.dir, 'template', bundledName(ch)));
+  const reference = await read(join(ch.reference_dir, bundledName(ch)));
+  const files = materialize(manifest, { template, reference });
+  if (!files) return { missing: `${name}: needs the private reference at ${ch.reference_dir}` };
+  const dir = join(workDir, name.replaceAll('/', '_'));
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  await writeCaseFiles(dir, files);
+  return { dir };
+}
+
+/**
+ * Builds the matrix cases for one challenge: template, reference (twice, determinism), every public
+ * gaming case, and the private gaming cases in the refs repo.
+ */
+export async function matrixCases(ch, { workDir } = {}) {
+  const cases = [];
+  const template = join(ch.dir, 'template');
+  if (await isDir(template)) cases.push({ name: 'template', dir: template, expect: normalizeExpect((await readJson(join(template, 'expect.json'))) ?? { verdict: 'FAIL' }) });
+  else cases.push({ name: 'template', missing: `${template} not found` });
+  if (await isDir(ch.reference_dir)) cases.push({ name: 'reference', dir: ch.reference_dir, expect: { verdict: 'PASS', failed_checks: [], passing_checks: [], reason_includes: null }, determinism: true });
+  else cases.push({ name: 'reference', missing: `${ch.reference_dir} not found` });
+
+  const addGroup = async (groupDir, prefix) => {
+    if (!(await isDir(groupDir))) return;
+    const listed = new Map(((await readJson(join(groupDir, 'manifest.json')))?.cases ?? []).map((c) => [c.path ?? c.id, c]));
+    const names = new Set([...listed.keys()]);
+    for (const n of await readdir(groupDir)) if (await isDir(join(groupDir, n))) names.add(n);
+    for (const n of [...names].sort()) {
+      const name = `${prefix}/${n}`;
+      const dir = join(groupDir, n);
+      const expectFile = await readJson(join(dir, 'expect.json'));
+      const entry = listed.get(n);
+      const caseManifest = entry || expectFile ? null : await readJson(join(dir, 'manifest.json'));
+      if (expectFile) cases.push({ name, dir, strict: true, expect: normalizeExpect(expectFile) });
+      else if (entry) cases.push((await isDir(dir)) ? { name, dir, strict: true, expect: normalizeExpect(entry) } : { name, missing: `${dir} not found` });
+      else if (caseManifest?.expected) {
+        const built = await materializeCase(ch, name, caseManifest, workDir ?? join(tmpdir(), 'proofyard-matrix'));
+        cases.push(built.missing ? { name, missing: built.missing } : { name, dir: built.dir, strict: true, expect: normalizeExpect(caseManifest) });
+      } else cases.push({ name, missing: `${dir} has no expect.json and no manifest entry` });
+    }
+  };
+  await addGroup(join(ch.dir, 'gaming'), 'gaming');
+  await addGroup(join(ch.reference_dir, '..', 'gaming-private'), 'private');
+  return cases;
+}
+
+/** True when a case directory is not exactly the allowlisted, well-formed files the runner would accept. */
+async function needsRawRun(dir, allowlist) {
+  const found = [];
+  const walk = async (d, prefix) => {
+    for (const ent of await readdir(d, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) await walk(join(d, ent.name), rel);
+      else if (!(rel === 'expect.json' || rel === 'manifest.json') || allowlist.some((a) => a.path === rel)) found.push(rel);
+    }
+  };
+  await walk(dir, '');
+  if (found.length !== allowlist.length || !allowlist.every((a) => found.includes(a.path))) return true;
+  for (const { path, max_bytes: max } of allowlist) {
+    const bytes = await readFile(join(dir, ...path.split('/')));
+    if (bytes.length > max || bytes.includes(0)) return true;
+    try {
+      new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Runs a case the runner's own file checks would refuse (extra files, oversize, invalid UTF-8, NUL) straight
+ * through the container gate. Production never gets here, because checkFileList and assembleSubmission
+ * reject these first; the selftest proves the image's gate rejects them as well.
+ */
+async function runRawCase(ch, c, { driver, jobsDir, arch, n }) {
+  await mkdir(jobsDir, { recursive: true, mode: 0o700 });
+  const jobDir = await mkdtemp(join(jobsDir, `selftest-raw-${n}-`));
+  const capture = new LogCapture({ headBytes: 72 * 1024, tailBytes: 24 * 1024 });
+  const digests = {};
+  try {
+    const subDir = join(jobDir, 'sub');
+    await mkdir(subDir);
+    await chmod(subDir, 0o755);
+    const copy = async (from, to, prefix) => {
+      for (const ent of await readdir(from, { withFileTypes: true })) {
+        const src = join(from, ent.name);
+        const dst = join(to, ent.name);
+        const rel = prefix ? `${prefix}/${ent.name}` : ent.name;
+        if (ent.isDirectory()) {
+          await mkdir(dst, { mode: 0o755 });
+          await copy(src, dst, rel);
+        } else if (ent.isFile()) {
+          const bytes = await readFile(src);
+          digests[rel] = sha256Hex(bytes);
+          await writeFile(dst, bytes, { mode: 0o644 });
+          await chmod(dst, 0o644);
+        } else throw new Error(`${src} is not a plain file`);
+      }
+    };
+    await copy(c.dir, subDir, '');
+    const outcome = await runPhases({ challenge: ch, subDir, jobDir, driver, capture, elapsedMs: () => 0 });
+    if (outcome.kind !== 'merged') return outcome;
+    const core = buildCore({ challenge: ch, harnessSha256: ch.harness_sha256, submissionSha256: submissionHash(digests), merged: outcome.merged, arch });
+    return { kind: 'result', core, raw: true };
+  } finally {
+    const ok = await driver.unshareRemove(jobDir).catch(() => false);
+    if (!ok) await rm(jobDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
 async function runCase(ch, c, { driver, jobsDir, arch, n }) {
+  if (c.strict && (await needsRawRun(c.dir, ch.allowlist))) return runRawCase(ch, c, { driver, jobsDir, arch, n });
   const { files, contents, submissionSha256 } = await filesFromDir(c.dir, ch.allowlist);
   const job = {
     job_id: `selftest-${n}`,
@@ -234,7 +371,7 @@ export async function runSelftest({ config, challenges, driver, arch, quick = fa
   if (!quick) {
     let n = 0;
     for (const ch of runnable) {
-      for (const c of await matrixCases(ch)) {
+      for (const c of await matrixCases(ch, { workDir: join(workRoot, 'cases') })) {
         const group = `matrix ${ch.id}`;
         if (c.missing) {
           add({ group, id: c.name, ok: false, detail: c.missing });

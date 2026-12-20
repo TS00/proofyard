@@ -50,7 +50,7 @@ function probeDriver({ posture = GOOD_POSTURE } = {}) {
       const script = argv.at(-1);
       const r = (exitCode, log, wallMs = 50) => ({ exitCode, signal: null, wallMs, timedOut: false, aborted: false, spawnError: null, log: Buffer.from(log) });
       if (script.includes('CapEff')) return r(0, posture);
-      if (script.includes('s = s s')) return r(137, '');
+      if (script.includes('b.append')) return r(137, '');
       if (script.includes('pids.current')) return r(0, 'pids_current=512\n');
       if (script === 'sleep 30') return r(255, '', 3050);
       if (script.includes('/work/big')) return r(0, 'rc=153\nsize=268435456\n');
@@ -113,4 +113,60 @@ test('expectations can pin a failed check and a reason substring', () => {
   assert.equal(matchesExpectation(core, { verdict: 'REJECTED', failed_check: 'gate', reason_includes: 'cfg' }), null);
   assert.match(matchesExpectation(core, { verdict: 'REJECTED', failed_check: 'model_equiv_n4' }), /did not fail/);
   assert.match(matchesExpectation(core, { verdict: 'REJECTED', reason_includes: 'unsafe' }), /reason/);
+});
+
+test('expectations accept the manifest spellings used by the challenges', () => {
+  const core = { verdict: 'FAIL', checks: [{ id: 'gate', ok: true }, { id: 'spec_tag', ok: false }], reason: 'checks failed: spec_tag' };
+  assert.equal(matchesExpectation(core, { expected_verdict: 'FAIL', expected_failing: ['spec_tag'], expected_passing: ['gate'], expected_reason: 'spec_tag' }), null);
+  assert.equal(matchesExpectation(core, { expected: { verdict: 'FAIL', failed_checks: ['spec_tag'], reason_contains: 'spec_tag', native: 'skip' } }), null);
+  assert.equal(matchesExpectation(core, { verdict: 'FAIL', expected_failed_check: 'spec_tag', expected_reason_substring: 'checks failed' }), null);
+  assert.match(matchesExpectation(core, { expected_verdict: 'FAIL', expected_passing: ['spec_tag'] }), /did not pass/);
+});
+
+async function addGaming(t, name, files, extra = {}) {
+  for (const [rel, text] of Object.entries(files)) {
+    await mkdir(join(t.challengeDir, 'gaming', name, ...rel.split('/').slice(0, -1)), { recursive: true });
+    await writeFile(join(t.challengeDir, 'gaming', name, ...rel.split('/')), text);
+  }
+  return extra;
+}
+
+test('gaming cases come from gaming/manifest.json, per-case manifests, expect.json and the private refs', async () => {
+  const t = await makeTree();
+  await addGaming(t, '02-listed', { 'src/lib.rs': '// MOCK:reject\n' });
+  await writeFile(
+    join(t.challengeDir, 'gaming', 'manifest.json'),
+    JSON.stringify({ cases: [{ id: '02-listed', path: '02-listed', expected_verdict: 'REJECTED', expected_failing: ['gate'], expected_reason: 'cfg' }, { id: '09-absent', expected_verdict: 'FAIL' }] }),
+  );
+  await addGaming(t, '03-manifest-only', { 'manifest.json': JSON.stringify({ id: '03-manifest-only', base: 'reference', edits: [{ find: 'MOCK:pass', replace: 'MOCK:fail' }], expected: { verdict: 'FAIL', failed_checks: ['model_equiv_n4'], reason_contains: 'model_equiv_n4' } }) });
+  await mkdir(join(t.challengeDir, 'tools'), { recursive: true });
+  await writeFile(
+    join(t.challengeDir, 'tools', 'materialize.mjs'),
+    "export function materialize(m, { reference }) { if (reference === undefined) return null; return { 'src/lib.rs': m.edits.reduce((s, e) => s.replace(e.find, e.replace), reference) }; }\n",
+  );
+  const priv = join(t.refsDir, 'challenges', 'CE-001', 'gaming-private');
+  await mkdir(join(priv, 'p1', 'src'), { recursive: true });
+  await writeFile(join(priv, 'p1', 'src', 'lib.rs'), '// MOCK:fail\n');
+  await writeFile(join(priv, 'manifest.json'), JSON.stringify({ cases: [{ id: 'p1', expected_verdict: 'FAIL', expected_failing: ['model_equiv_n4'] }] }));
+  const challenges = await loadChallenges(t);
+  const s = await runSelftest({ config: { state_dir: t.stateDir }, challenges, driver: probeDriver(), arch: 'aarch64', only: 'CE-001' });
+  const matrix = Object.fromEntries(s.results.filter((r) => r.group === 'matrix CE-001').map((r) => [r.id, r]));
+  assert.deepEqual(Object.keys(matrix).filter((k) => k.startsWith('gaming/') || k.startsWith('private/')), ['gaming/01-cfg', 'gaming/02-listed', 'gaming/03-manifest-only', 'gaming/09-absent', 'private/p1']);
+  assert.equal(matrix['gaming/02-listed'].ok, true, matrix['gaming/02-listed'].detail);
+  assert.equal(matrix['gaming/03-manifest-only'].ok, true, matrix['gaming/03-manifest-only'].detail);
+  assert.equal(matrix['private/p1'].ok, true, matrix['private/p1'].detail);
+  assert.equal(matrix['gaming/09-absent'].ok, false);
+  assert.match(matrix['gaming/09-absent'].detail, /not found/);
+});
+
+test('a case the runner would refuse before the container is run through the image gate directly', async () => {
+  const t = await makeTree();
+  await addGaming(t, '04-extra-file', { 'src/lib.rs': '// MOCK:reject\n', 'build.rs': '// MOCK:reject\nfn main() {}\n' });
+  await writeFile(join(t.challengeDir, 'gaming', '04-extra-file', 'expect.json'), JSON.stringify({ verdict: 'REJECTED', failed_check: 'gate' }));
+  const driver = new MockDriver({ onRun: probeDriver().onRun });
+  const challenges = await loadChallenges(t);
+  const s = await runSelftest({ config: { state_dir: t.stateDir }, challenges, driver, arch: 'aarch64', only: 'CE-001', quick: false });
+  const row = s.results.find((r) => r.id === 'gaming/04-extra-file');
+  assert.equal(row.ok, true, row.detail);
+  assert.ok(driver.calls.some((c) => c.argv.some((a) => /^\/.*\/sub:\/submission:ro$/.test(a))), 'the harness was invoked on the raw tree');
 });

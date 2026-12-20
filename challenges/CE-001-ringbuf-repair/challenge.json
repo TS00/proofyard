@@ -5,31 +5,66 @@
   "title": "Repair a no_std MaybeUninit ring buffer and prove it with Kani",
   "verifier": "kani",
   "arch": "aarch64",
+  "image_repo": "ghcr.io/ts00/proofyard-kani",
   "image": "localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
   "image_digest": "sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
   "harness_sha256": "494c6f55fecbb73d2390aca14e8b3a8a8da024bc40edd200846be4325150466a",
+  "timeout_s": 120,
   "budget_s": 120,
-  "allowlist": [{ "path": "src/lib.rs", "max_bytes": 16384 }],
-  "metric": { "name": "unsafe_blocks", "direction": "lower" },
+  "allowlist": [
+    {
+      "path": "src/lib.rs",
+      "max_bytes": 16384
+    }
+  ],
+  "metric": {
+    "name": "unsafe_blocks",
+    "direction": "min",
+    "unit": "blocks"
+  },
   "has_native_step": true,
-  "toolchain": { "kani": "0.68.0", "cbmc": "6.11.0", "rustc": "1.100.1", "proptest": "1.12.0" },
+  "toolchain": {
+    "kani": "0.68.0",
+    "cbmc": "6.11.0",
+    "rustc": "1.100.1",
+    "proptest": "1.12.0"
+  },
   "gate": "gate.mjs",
-  "gate_checks": ["gate"],
+  "gate_checks": [
+    "gate"
+  ],
   "steps": [
     {
       "id": "verify",
-      "args": ["verify"],
+      "args": [
+        "verify"
+      ],
       "timeout_s": 120,
       "trusted": true,
-      "checks": ["gate", "model_equiv_n1", "model_equiv_n2", "model_equiv_n3", "model_equiv_n4", "drop_exactly_once", "layout", "thumbv7em_build"],
-      "metrics": ["unsafe_blocks"]
+      "checks": [
+        "gate",
+        "model_equiv_n1",
+        "model_equiv_n2",
+        "model_equiv_n3",
+        "model_equiv_n4",
+        "drop_exactly_once",
+        "layout",
+        "thumbv7em_build"
+      ],
+      "metrics": [
+        "unsafe_blocks"
+      ]
     },
     {
       "id": "native",
-      "args": ["native"],
+      "args": [
+        "native"
+      ],
       "timeout_s": 120,
       "trusted": false,
-      "checks": ["proptest_differential"]
+      "checks": [
+        "proptest_differential"
+      ]
     }
   ]
 }

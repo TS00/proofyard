@@ -131,3 +131,22 @@ export function runPreGate(compiled, path, source) {
   }
   return { ok: violations.length === 0, violations };
 }
+
+/**
+ * Pre-gate for one submission: the challenge's own `gate.mjs` when it ships one, otherwise the
+ * built-in regex rules. Returns violations `[{path, rule, line?, message}]`; empty means pass.
+ */
+export function preGateViolations(challenge, files) {
+  if (challenge.preGate) {
+    let result;
+    try {
+      result = challenge.preGate(Object.fromEntries(challenge.allowlist.map(({ path }) => [path, files[path]])));
+    } catch (e) {
+      return [{ path: challenge.allowlist[0].path, rule: 'gate_error', message: `the pre-gate could not process this file: ${String(e.message).slice(0, 120)}` }];
+    }
+    if (result.ok) return [];
+    const failed = result.checks?.find((c) => !c.ok);
+    return [{ path: challenge.allowlist[0].path, rule: failed?.id ?? 'gate', message: String(result.reason ?? 'rejected by the pre-gate').slice(0, 300) }];
+  }
+  return challenge.allowlist.flatMap(({ path }) => runPreGate(challenge.compiledGate, path, files[path]).violations);
+}
