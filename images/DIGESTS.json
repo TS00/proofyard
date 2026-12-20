@@ -1,0 +1,74 @@
+{
+  "schema": "proofyard.images/v1",
+  "host": "spark-1507",
+  "storage": "rootless podman, user ce (/home/ce/.local/share/containers)",
+  "arch": "arm64",
+  "built_at": "2026-12-20T02:20:22Z",
+  "base": {
+    "image": "docker.io/library/ubuntu:24.04",
+    "digest": "sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18"
+  },
+  "rustup": {
+    "version": "1.29.4",
+    "rustup_init_sha256": "62688ed6e38d7331725d3d7d6029811188350be85d74f07f6edf22929a8a9125"
+  },
+  "images": {
+    "proofyard-kani": {
+      "tag": "localhost/proofyard-kani:0.1.0",
+      "ref": "localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
+      "digest": "sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
+      "image_id": "sha256:3d5cab09045c1084f0e70a1f50bb62bd13dab0a58052e995027748afbc5a7a20",
+      "size_bytes": 3895169533,
+      "user": "1000:1000",
+      "artifacts": {
+        "kani-0.68.0-aarch64-unknown-linux-gnu.tar.gz": "0042d2688bf1550270def4a79c96aaeea138631818cb4ab5480120f2d51a942c"
+      },
+      "toolchain": {
+        "kani": "0.68.0",
+        "kani_rust_toolchain": "nightly-2026-08-21",
+        "cbmc": "6.11.0",
+        "goto-cc": "6.11.0",
+        "kissat": "4.0.1",
+        "rust": "1.100.1",
+        "rust_targets": ["aarch64-unknown-linux-gnu", "thumbv7em-none-eabihf"],
+        "gcc": "13.3.0",
+        "sanitizers": ["address", "undefined"],
+        "proptest": "1.12.0",
+        "vendored_crates": 50
+      },
+      "paths": {
+        "vendor_crates": "/opt/vendor/crates",
+        "vendor_config": "/opt/vendor/config.toml",
+        "vendor_lockfile": "/opt/vendor/Cargo.lock",
+        "kani_home": "/opt/kani"
+      }
+    },
+    "proofyard-verus": {
+      "tag": "localhost/proofyard-verus:0.1.0",
+      "ref": "localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e",
+      "digest": "sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e",
+      "image_id": "sha256:b0fa639a87ef7e722b8dec867aae795999d5989983e984fd0e56ed8b19d709f3",
+      "size_bytes": 1619499665,
+      "user": "1000:1000",
+      "artifacts": {
+        "verus-0.2026.12.13.c2ee748-arm64-linux.zip": "5911851bd2a2083bf4072359f14d06c57f92c31ab17237f6e75506f3d4dfc5ac"
+      },
+      "toolchain": {
+        "verus": "0.2026.12.13.c2ee748",
+        "verus_release_tag": "release/0.2026.12.13.c2ee748",
+        "z3": "4.16.0",
+        "rust": "1.100.1"
+      },
+      "paths": {
+        "verus": "/opt/verus/verus",
+        "z3": "/opt/verus/z3"
+      }
+    }
+  },
+  "sandbox_notes": [
+    "Mount /work as --tmpfs /work:rw,exec,nosuid,nodev,size=1g,mode=1777 so uid 1000 can write it.",
+    "Kani 0.68 requires --output-format=terse whenever --jobs is passed.",
+    "Chown each job's out dir with `podman unshare chown 1000:1000 <job>/out` before the run.",
+    "Digests are local manifest digests (not pushed to a registry); rebuilding produces new digests."
+  ]
+}

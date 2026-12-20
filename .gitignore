@@ -7,3 +7,7 @@ coverage/
 *.pem
 !packages/receipts/test/fixtures/**/*.pem
 .DS_Store
+
+# Pinned release artifacts fetched by images/build.sh
+images/kani/*.tar.gz
+images/verus/*.zip
