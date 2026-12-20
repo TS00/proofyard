@@ -102,7 +102,7 @@ Return `-1` (and leave `*out` unspecified) when any of the following holds:
 
 - **Challenge version:** `1.0.0`
 - **Verifier image:** `localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f` (`aarch64`; reuses Kani's bundled `cbmc` and `goto-cc`; the digest is also the `image_digest` in `challenge.json`)
-- **Harness SHA-256:** `8ce4027bf1722c7f4f323e0d3872822e2545cd03bf69a259aa95c0a316910275` (SHA-256 of the sorted `sha256sum` listing of every file under `harness/`)
+- **Harness SHA-256:** `f7a5e7bd2c54e40c27da7b08e54d41f8c30a93c3ba86a5af632ae30e9821c721` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`)
 - **Wall-time cap:** 30 s per container
 - **Secondary metric (minimize):** `cbmc_clauses`, the clause count that CBMC reports for the verification run (deterministic).
 

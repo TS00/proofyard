@@ -92,7 +92,7 @@ Only the interior lines between matching `// <proof-slot id="...">` and `// </pr
 - **Architecture:** `aarch64`
 - **Verifier image:** `localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
 - **Image digest:** `sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
-- **Harness SHA-256:** `55a2af5adf61ec0ca39532c3bbfb04fb327a6d51a3ceb5c89b1fedc50744457b`
+- **Harness SHA-256:** `e4c49582161198ff00c0b94e76baf511ab5c8d91d3219cc1b93e4263550a904b` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`)
 - **Toolchain:** Verus `0.2026.12.13.c2ee748`, Z3 `4.16.0`, rustc `1.100.1`
 - **Determinism & budget:** `--rlimit 50 --no-cheating --num-threads 1 --output-json --time-expanded`; wall-time safety cap `60 s`.
 - **Secondary metric (minimize):** `rlimit` (`rlimit-init + rlimit-run`, deterministic integer).

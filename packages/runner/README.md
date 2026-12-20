@@ -29,9 +29,9 @@ Each challenge lives in `challenges/CE-NNN-<slug>/`:
 | `challenge.json` | Pins, shallow-merged over the built-in defaults. The runner reads `id`, `version`, `image` or `image_repo` (may carry `@sha256:`), `image_digest`, `budget_s` or `timeout_s`, `allowlist` (strings or `{path, max_bytes}`), `has_native_step` and, optionally, `harness_sha256` |
 | `harness/run` | Executable entry point. It is mounted read-only at `/harness` |
 | `template/` | Starter files. The selftest expects them to FAIL, or whatever `template/expect.json` says |
-| `gaming/<case>/` | One gaming attempt per directory, plus `expect.json` = `{"verdict": "REJECTED" \| "FAIL", "failed_check"?: "<id>", "reason_includes"?: "<text>"}` |
+| `gaming/` | Gaming attempts, in any of three layouts. (a) `gaming/<case>/expect.json` = `{"verdict": "REJECTED" \| "FAIL", "failed_check"?: "<id>", "reason_includes"?: "<text>"}`. (b) A top-level `gaming/manifest.json` with `cases[]` (`path`, `expected_verdict`, `expected_failing`, `expected_passing`, `expected_reason` or `expected_reason_substring`, `expected_failed_check`). (c) Per-case `gaming/<case>/manifest.json` with `base`, `edits`, `extra_files` and `expected{verdict, failed_checks, reason_contains, native}`, materialized by the challenge's `tools/materialize.mjs`. Cases that break the file layout (extra files, oversize, NUL, invalid UTF-8) run straight through the container gate |
 
-The private reference solution lives in `proofyard-refs` at `challenges/CE-NNN/reference/`. The selftest expects it to PASS twice with an identical `core_hash`.
+The private reference solution lives in `proofyard-refs` at `challenges/CE-NNN/reference/`. The selftest expects it to PASS twice with an identical `core_hash`. Private gaming cases in `proofyard-refs/challenges/CE-NNN/gaming-private/` run as `private/<id>`.
 
 **Phase 1 (verify).**
 - Container command: `/harness/run verify`.

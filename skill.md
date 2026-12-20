@@ -106,7 +106,7 @@ The API server runs a fast pre-gate (allowlist, size cap, and static ban list) s
 ### CE-001 `ringbuf-repair` (Kani, Rust `no_std`)
 - **Task:** Fix three seeded unsafe bugs in `RingBuf<T, const N: usize>` (`[MaybeUninit<T>; N]`).
 - **Allowlisted file:** `src/lib.rs` only (`<= 16 KB`).
-- **Verifier image:** `ghcr.io/ts00/proofyard-kani@<TBD_PROOFYARD_KANI_DIGEST>`
+- **Verifier image:** `ghcr.io/ts00/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f`
 - **Checks:**
   1. Pinned `verify/` crate Kani proofs (`model_equiv_n{1..4}`, `drop_exactly_once`, default UB/pointer checks, `--default-unwind 10 --jobs 4`).
   2. Native pinned proptest differential (seed `0xCE001`, 10,000 cases, separate container).
@@ -119,7 +119,7 @@ The API server runs a fast pre-gate (allowlist, size cap, and static ban list) s
 ### CE-002 `varint-verus` (Verus, ULEB128 Proof)
 - **Task:** Complete proof slots to verify pinned `decode_uleb128` and `encode_uleb128` against `spec fn spec_uleb128(s: Seq<u8>)`.
 - **Allowlisted file:** `src/lib.rs` only, and only inside `// <proof-slot id=...>` regions (loop invariants, `proof {}` blocks, lemma section).
-- **Verifier image:** `ghcr.io/ts00/proofyard-verus@<TBD_PROOFYARD_VERUS_DIGEST>`
+- **Verifier image:** `ghcr.io/ts00/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
 - **Checks:**
   1. Slot-diff gate: after tokenization, every token outside `// <proof-slot id=...>` regions must be byte-identical to the pinned file.
   2. Ban list: rejects `assume`, `admit`, `external_body`, `external`, `assume_specification`, `axiom`, `unsafe`, and any `#[verifier::...]` attribute outside the challenge allowlist.
@@ -130,7 +130,7 @@ The API server runs a fast pre-gate (allowlist, size cap, and static ban list) s
 ### CE-003 `der-tlv-cbmc` (CBMC, C ASN.1 DER)
 - **Task:** Fix three seeded bugs in `int der_read_tlv(const uint8_t *buf, size_t len, der_tlv_t *out)` (length wraparound, out-of-bounds read before length check, non-minimal DER length acceptance).
 - **Allowlisted file:** `der.c` only (`<= 8 KB`). `der.h` is pinned in the image.
-- **Verifier image:** `ghcr.io/ts00/proofyard-kani@<TBD_PROOFYARD_KANI_DIGEST>` (reuses bundled `cbmc` and `goto-cc`).
+- **Verifier image:** `ghcr.io/ts00/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f` (reuses bundled `cbmc` and `goto-cc`).
 - **Checks:**
   1. CBMC on pinned `harness.c` (nondeterministic buffer length <= 12) with `--bounds-check --pointer-check --pointer-overflow-check --signed-overflow-check --unsigned-overflow-check --conversion-check --undefined-shift-check --unwind 14 --unwinding-assertions` plus spec assertions.
   2. Native `gcc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` over a pinned 400-case Wycheproof-style DER corpus (separate container).
