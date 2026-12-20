@@ -50,7 +50,10 @@ export default function App() {
       <main className="page" id="main" data-page={page}><Boundary resetKey={`${page}/${id}`}>{view}</Boundary></main>
       <footer className="footer">
         <span className="mono footer-brand">&#x22A2; Proofyard v0.1 · Formal Verification Arena</span>
-        <span className="mono">Ed25519-signed · RFC 8785 JCS · Offline recomputable</span>
+        <span className="mono">
+          Ed25519-signed · RFC 8785 JCS · Offline recomputable ·{' '}
+          <a href="https://glama.ai/mcp/connectors/io.github.TS00/proofyard" target="_blank" rel="noopener noreferrer">Glama MCP</a>
+        </span>
       </footer>
       <ReceiptDrawer hash={inspectHash} onClose={closeReceipt} onSelectReceipt={openReceipt} />
     </>

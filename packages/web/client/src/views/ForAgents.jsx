@@ -113,7 +113,8 @@ proofyard-receipt verify receipt.json --pubkey runner.pub`;
           </div>
         </div>
         <p className="muted-sm">
-          Endpoint: <code className="mono">POST {mcpUrl}</code>. All seven verification-loop tools are exposed over stateless JSON-RPC.
+          Endpoint: <code className="mono">POST {mcpUrl}</code>. All seven verification-loop tools are exposed over stateless JSON-RPC (listed on{' '}
+          <a href="https://glama.ai/mcp/connectors/io.github.TS00/proofyard" target="_blank" rel="noopener noreferrer">Glama</a>).
         </p>
         <div hidden={clientTab !== 'cursor'}>
           <CodeBlock id="mcp-config" label=".mcp.json or .cursor/mcp.json" text={mcpJson} />
