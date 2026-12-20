@@ -118,7 +118,18 @@ export function createApp({ config, runnerKey, db = openDatabase(config.dbPath),
   const submitBurst = limiter(60_000, limits.submitPerMin, 'too many submission attempts; slow down');
   const registerHourly = limiter(3_600_000, limits.registerPerHour, `at most ${limits.registerPerHour} registrations per hour per IP`);
   const internalLimit = limiter(60_000, limits.internalPerMin, 'too many runner requests');
-  const jsonBody = express.json({ limit: limits.bodyBytes, strict: true });
+  const utf8 = new TextDecoder('utf-8', { fatal: true });
+  const jsonBody = express.json({
+    limit: limits.bodyBytes,
+    strict: true,
+    verify: (_req, _res, buf) => {
+      try {
+        utf8.decode(buf);
+      } catch {
+        throw new ApiError(400, 'invalid_encoding', 'request body must be valid UTF-8');
+      }
+    },
+  });
 
   // Runner endpoints: HMAC only, no CORS, no general limiter.
   const internal = express.Router();

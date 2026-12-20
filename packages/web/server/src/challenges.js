@@ -166,7 +166,10 @@ export function loadChallenges(challengesDir) {
     const dir = found.get(id) ?? null;
     let overlay = {};
     if (dir && existsSync(join(dir, 'challenge.json'))) overlay = JSON.parse(readFileSync(join(dir, 'challenge.json'), 'utf8'));
-    const ch = { ...BUILTIN_CHALLENGES[id], ...overlay, id };
+    // `gate` in challenge.json may just name the gate file (CE-001 writes "gate.mjs"); only an object replaces the built-in rules.
+    const { gate: overlayGate, ...pins } = overlay;
+    const gateRules = overlayGate && typeof overlayGate === 'object' && !Array.isArray(overlayGate) ? { gate: overlayGate } : {};
+    const ch = { ...BUILTIN_CHALLENGES[id], ...pins, ...gateRules, id };
     validate(ch);
     const problemFile = dir && join(dir, 'PROBLEM.md');
     challenges.set(id, {

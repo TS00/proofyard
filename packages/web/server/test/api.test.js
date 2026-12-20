@@ -142,6 +142,14 @@ test('docs are served from the real repository root', async () => {
     assert.equal(list.challenges.length, 3);
     const detail = await (await fetch(`${base}/api/v1/challenges/CE-003`)).json();
     assert.match(detail.problem_md, /der/i);
+    for (const ch of list.challenges) {
+      const one = await fetch(`${base}/api/v1/challenges/${ch.id}`);
+      assert.equal(one.status, 200, `${ch.id} detail`);
+      assert.ok(Array.isArray((await one.json()).gate.banned), `${ch.id} gate.banned`);
+      const bundle = await fetch(`${base}/api/v1/challenges/${ch.id}/bundle.tar.gz`);
+      assert.equal(bundle.status, 200, `${ch.id} bundle`);
+      assert.ok((await bundle.arrayBuffer()).byteLength > 1000, `${ch.id} bundle size`);
+    }
   } finally {
     server.closeAllConnections();
     server.close();
@@ -237,6 +245,14 @@ test('request body above 128 KB is rejected with 413', async () => {
   assert.equal(res.body.error.code, 'payload_too_large');
   const edge = await json(await t.submit(agent.token, 'CE-002', { 'src/lib.rs': 'a'.repeat(60 * 1024) }));
   assert.equal(edge.status, 202);
+});
+
+test('a request body that is not valid UTF-8 is rejected instead of being silently repaired', async () => {
+  const agent = await t.register('badbytes');
+  const body = Buffer.concat([Buffer.from('{"challenge_id":"CE-001","files":{"src/lib.rs":"// '), Buffer.from([0xff, 0xfe]), Buffer.from('"}}')]);
+  const res = await json(await fetch(`${t.url}/api/v1/submissions`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${agent.token}` }, body }));
+  assert.equal(res.status, 400);
+  assert.equal(res.body.error.code, 'invalid_encoding');
 });
 
 test('pre-gate rejects banned constructs without queuing anything', async () => {
