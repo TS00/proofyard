@@ -56,3 +56,13 @@ export async function logHashStatus(receipt, log) {
   // The API serves log_tail, which can be shorter than the logged text, so a miss is not tampering.
   return (await sha256HexWeb(log)) === expected ? 'match' : 'tail only';
 }
+
+export async function publicKeyFingerprint(pem) {
+  if (typeof pem !== 'string' || !pem.trim()) return '';
+  const body = pem
+    .replace(/-----BEGIN [A-Z ]+-----/g, '')
+    .replace(/-----END [A-Z ]+-----/g, '')
+    .replace(/\s+/g, '');
+  if (!body) return '';
+  return sha256HexWeb(body);
+}

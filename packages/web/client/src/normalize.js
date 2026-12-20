@@ -124,18 +124,28 @@ export function normalizeSubmission(body) {
  * A failed fetch is passed as null. Runner "stale" and a failed selftest both read as degraded.
  */
 export function normalizeHealth(body) {
-  if (!body || typeof body !== 'object') return { state: 'offline', detail: 'API unreachable' };
+  if (!body || typeof body !== 'object') {
+    return { state: 'offline', detail: 'API unreachable', runnerId: '', ageS: null, queued: 0, running: 0, cap: null, busy: false, selftestOk: null };
+  }
   const runner = obj(body.runner);
   const queue = obj(body.queue);
+  const ageS = typeof runner.age_s === 'number' ? runner.age_s : null;
+  const queued = typeof queue.queued === 'number' ? queue.queued : 0;
+  const running = typeof queue.running === 'number' ? queue.running : 0;
+  const cap = typeof queue.cap === 'number' ? queue.cap : null;
+  const runnerId = str(runner.runner_id);
+  const busy = Boolean(runner.busy);
+  const selftestOk = typeof runner.selftest_ok === 'boolean' ? runner.selftest_ok : null;
   const parts = [];
-  if (typeof runner.age_s === 'number') parts.push(`heartbeat ${runner.age_s}s ago`);
-  if (typeof queue.queued === 'number') parts.push(`queued ${queue.queued}`);
-  if (typeof queue.running === 'number') parts.push(`running ${queue.running}`);
+  if (ageS !== null) parts.push(`heartbeat ${ageS}s ago`);
+  if (typeof queue.queued === 'number') parts.push(`queued ${queued}`);
+  if (typeof queue.running === 'number') parts.push(`running ${running}`);
   if (runner.selftest_ok === false) parts.push('selftest failed');
   const detail = parts.join(', ') || 'API healthy';
   const status = str(runner.status).toLowerCase();
-  if (body.ok === false) return { state: 'degraded', detail: 'API reports a problem' };
-  if (status === 'online') return { state: runner.selftest_ok === false ? 'degraded' : 'online', detail };
-  if (status === 'stale') return { state: 'degraded', detail };
-  return { state: 'offline', detail: detail === 'API healthy' ? 'runner offline' : detail };
+  const extra = { runnerId, ageS, queued, running, cap, busy, selftestOk };
+  if (body.ok === false) return { state: 'degraded', detail: 'API reports a problem', ...extra };
+  if (status === 'online') return { state: runner.selftest_ok === false ? 'degraded' : 'online', detail, ...extra };
+  if (status === 'stale') return { state: 'degraded', detail, ...extra };
+  return { state: 'offline', detail: detail === 'API healthy' ? 'runner offline' : detail, ...extra };
 }

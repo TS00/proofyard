@@ -2,11 +2,12 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { TABS, href } from '../router.js';
 import { api, fixtureStore } from '../api.js';
 import { getTheme, toggleTheme } from '../theme.js';
+import { IconMoon, IconSun } from './Icons.jsx';
 
 const POLL_MS = 15000;
 
 function RunnerPill() {
-  const [health, setHealth] = useState({ state: 'checking', detail: 'checking' });
+  const [health, setHealth] = useState({ state: 'checking', detail: 'checking', queued: 0, running: 0 });
   useEffect(() => {
     let live = true;
     const tick = () => api.health().then((h) => live && setHealth(h));
@@ -17,10 +18,18 @@ function RunnerPill() {
       clearInterval(t);
     };
   }, []);
+  const queueTag =
+    health.state === 'online' || health.state === 'degraded'
+      ? health.running > 0
+        ? ` · ${health.running} run`
+        : health.queued > 0
+          ? ` · ${health.queued} q`
+          : ''
+      : '';
   return (
     <span className={`pill pill-${health.state}`} id="runner-pill" data-state={health.state} title={health.detail} role="status">
       <span className="live-dot" aria-hidden="true" />
-      <span>runner {health.state}</span>
+      <span className="tabular">runner {health.state}{queueTag}</span>
     </span>
   );
 }
@@ -40,7 +49,8 @@ function ThemeButton() {
       aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
       onClick={() => setTheme(toggleTheme())}
     >
-      {theme === 'light' ? 'Dark' : 'Light'}
+      {theme === 'light' ? <IconMoon className="hud-ico-sm" /> : <IconSun className="hud-ico-sm" />}
+      <span>{theme === 'light' ? 'Dark' : 'Light'}</span>
     </button>
   );
 }

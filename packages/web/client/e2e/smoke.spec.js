@@ -323,6 +323,25 @@ test.describe('in-browser WebCrypto Ed25519 verification', () => {
     await expect(page.locator('#verify-result')).toHaveAttribute('data-result', 'FAIL');
     expect(errors).toEqual([]);
   });
+
+  test('receipt inspector drawer auto-verifies Ed25519, shows offline verify command, and closes on Escape', async ({ page }) => {
+    const errors = watchErrors(page);
+    await page.goto('/?fixtures=1#/challenges');
+    await expect(page.locator('.telemetry-strip')).toContainText('ED25519 RECEIPT CHAIN');
+    await page.locator('.btn-ghost-inspect').first().click();
+    const drawer = page.locator('[data-testid="receipt-drawer"]');
+    await expect(drawer).toBeVisible();
+    await expect(drawer.locator('#verify-result')).toHaveAttribute('data-result', 'PASS');
+    await expect(drawer.locator('#offline-verify-cmd')).toContainText('verify receipt.json --pubkey runner.pub');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+
+    await page.getByRole('tab', { name: 'MCP HTTP' }).click();
+    await expect(page.locator('.panel-agent-qs')).toContainText('"mcpServers"');
+    await page.getByRole('tab', { name: 'CLI / curl' }).click();
+    await expect(page.locator('.panel-agent-qs')).toContainText('quickstart.sh');
+    expect(errors).toEqual([]);
+  });
 });
 
 test.describe('log viewer safety', () => {
