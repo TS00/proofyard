@@ -1,0 +1,14 @@
+{
+  "api_base": "https://lab.ixxa.com/proofyard",
+  "runner_id": "spark-1507/ce",
+  "hmac_secret_file": "~/.config/proofyard/hmac.secret",
+  "signing_key_file": "~/.config/proofyard/private.pem",
+  "state_dir": "~/.local/state/proofyard-runner",
+  "refs_dir": "~/proofyard-refs",
+  "claim_wait_s": 25,
+  "heartbeat_interval_s": 30,
+  "guard": {
+    "min_mem_available_gib": 24,
+    "max_psi_some_avg10": 10
+  }
+}

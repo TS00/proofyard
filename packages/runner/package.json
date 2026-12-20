@@ -1,0 +1,32 @@
+{
+  "name": "@proofyard/runner",
+  "version": "0.1.0",
+  "description": "Proofyard verifier runner: HMAC-signed outbound pulls, rootless network-less podman sandbox, Ed25519-signed receipts",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./hmac": "./src/hmac.js",
+    "./protocol": "./src/protocol.js",
+    "./harness-hash": "./src/harness-hash.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "proofyard-runner": "./bin/proofyard-runner.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@proofyard/receipts": "0.1.0"
+  }
+}

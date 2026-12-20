@@ -1,0 +1,13 @@
+{
+  "note": "Local manifest digests in ce's rootless storage on spark-1507, built by S2 on 2026-12-19. Always run with --pull=never. A rebuild changes the digest; update this file and every challenge.json together.",
+  "images": {
+    "localhost/proofyard-kani": {
+      "digest": "sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
+      "toolchain": { "kani": "0.68.0", "cbmc": "6.11.0", "rustc": "1.100.1", "gcc": "13.3.0" }
+    },
+    "localhost/proofyard-verus": {
+      "digest": "sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e",
+      "toolchain": { "verus": "0.2026.12.13.c2ee748", "z3": "4.16.0", "rustc": "1.100.1" }
+    }
+  }
+}
