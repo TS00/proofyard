@@ -12,3 +12,5 @@ coverage/
 images/kani/*.tar.gz
 images/verus/*.zip
 .data/
+test-results/
+playwright-report/

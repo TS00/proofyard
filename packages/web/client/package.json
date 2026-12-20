@@ -1,0 +1,30 @@
+{
+  "name": "@proofyard/web-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Proofyard web UI: Vite + React, Flux HUD theme, in-browser receipt verification",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "fixtures": "node scripts/gen-fixtures.js",
+    "test": "node --test \"test/*.test.js\"",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@proofyard/receipts": "^0.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "eslint-plugin-react": "^7.37.0",
+    "vite": "^7.0.0"
+  }
+}
