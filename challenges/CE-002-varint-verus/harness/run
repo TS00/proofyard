@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Proofyard CE-002 (varint-verus) in-container verification harness.
+
+Usage: /harness/run [verify|all|CE-002]
+Reads submission from /submission, runs slot-diff + ban-list gate, runs Verus
+with deterministic settings (--rlimit 50 --no-cheating --num-threads 1
+--output-json --time-expanded), parses structured JSON output, and writes
+/out/result.json matching @proofyard/receipts core fields.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+HARNESS_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HARNESS_DIR)
+import gate  # noqa: E402
+
+TEMPLATE_PATH = os.path.join(HARNESS_DIR, "template", "src", "lib.rs")
+SUBMISSION_DIR = "/submission"
+WORK_DIR = "/work"
+OUT_PATH = "/out/result.json"
+
+CRATE_NAME = "varint_verus"
+RLIMIT = "50"
+REQUIRED_EXEC_FNS = (
+    ("fn_decode_uleb128", f"{CRATE_NAME}::decode_uleb128", "decode_uleb128"),
+    ("fn_encode_uleb128", f"{CRATE_NAME}::encode_uleb128", "encode_uleb128"),
+)
+
+
+def clamp_reason(text):
+    clean = " ".join(str(text).split())
+    if not clean:
+        return "verification failed"
+    return clean[:256]
+
+
+def detect_toolchain():
+    toolchain = {}
+    try:
+        p = subprocess.run(
+            ["verus", "--version", "--output-json"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if p.returncode == 0 and p.stdout.strip():
+            data = json.loads(p.stdout)
+            ver = data.get("verus", {}).get("version")
+            if isinstance(ver, str) and ver:
+                toolchain["verus"] = ver[:64]
+    except Exception:
+        pass
+    if "verus" not in toolchain:
+        toolchain["verus"] = "unknown"
+
+    try:
+        p = subprocess.run(
+            ["/opt/verus/z3", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        m = re.search(r"([0-9]+\.[0-9]+(?:\.[0-9]+)?)", p.stdout or "")
+        if m:
+            toolchain["z3"] = m.group(1)
+    except Exception:
+        pass
+
+    try:
+        p = subprocess.run(
+            ["rustc", "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        m = re.search(r"rustc\s+([0-9]+\.[0-9]+\.[0-9]+)", p.stdout or "")
+        if m:
+            toolchain["rustc"] = m.group(1)
+    except Exception:
+        pass
+
+    return toolchain
+
+
+def write_result(result):
+    os.makedirs(os.path.dirname(OUT_PATH), exist_ok=True)
+    tmp_path = OUT_PATH + ".tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2, sort_keys=True)
+        f.write("\n")
+    os.replace(tmp_path, OUT_PATH)
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if mode not in ("verify", "all", "CE-002"):
+        print(f"Unsupported mode: {mode}", file=sys.stderr)
+        return 2
+
+    toolchain = detect_toolchain()
+
+    # 1. Pre-verification gate (allowlist, slot-diff, ban-list)
+    gate_res = gate.check_submission_dir(SUBMISSION_DIR, TEMPLATE_PATH)
+    if not gate_res["ok"]:
+        reason = clamp_reason(gate_res["reason"])
+        print(f"[ce-002] REJECTED by gate: {reason}", file=sys.stderr)
+        write_result(
+            {
+                "verdict": "REJECTED",
+                "reason": reason,
+                "toolchain": toolchain,
+                "checks": gate_res["checks"],
+                "metric": {},
+            }
+        )
+        return 0
+
+    # 2. Stage validated source into /work/src/lib.rs at a fixed path for deterministic Z3 symbols
+    src_dir = os.path.join(WORK_DIR, "src")
+    os.makedirs(src_dir, exist_ok=True)
+    staged_rs = os.path.join(src_dir, "lib.rs")
+    with open(staged_rs, "w", encoding="utf-8") as f:
+        f.write(gate_res["source"])
+
+    # 3. Run Verus with deterministic single-threaded SMT, --no-cheating, --rlimit 50, JSON output
+    cmd = [
+        "verus",
+        "--crate-type=lib",
+        f"--crate-name={CRATE_NAME}",
+        "--rlimit",
+        RLIMIT,
+        "--no-cheating",
+        "--num-threads",
+        "1",
+        "--output-json",
+        "--time-expanded",
+        staged_rs,
+    ]
+    proc = subprocess.run(cmd, cwd=WORK_DIR, capture_output=True, text=True, check=False)
+
+    if proc.stderr:
+        sys.stderr.write(proc.stderr)
+
+    verus_json = None
+    try:
+        if proc.stdout.strip():
+            verus_json = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        print(f"[ce-002] Failed to parse Verus JSON output: {exc}", file=sys.stderr)
+
+    if isinstance(verus_json, dict):
+        ver = verus_json.get("verus", {}).get("version")
+        if isinstance(ver, str) and ver:
+            toolchain["verus"] = ver[:64]
+
+    checks = list(gate_res["checks"])
+
+    if not isinstance(verus_json, dict):
+        reason = clamp_reason(f"verus exited {proc.returncode} without valid JSON output")
+        checks.append({"id": "verus_verify", "ok": False})
+        for check_id, _, _ in REQUIRED_EXEC_FNS:
+            checks.append({"id": check_id, "ok": False})
+        write_result(
+            {
+                "verdict": "FAIL",
+                "reason": reason,
+                "toolchain": toolchain,
+                "checks": checks,
+                "metric": {},
+            }
+        )
+        return 0
+
+    vr = verus_json.get("verification-results") or {}
+    verus_ok = (
+        proc.returncode == 0
+        and vr.get("success") is True
+        and vr.get("errors") == 0
+        and vr.get("encountered-error") is False
+        and vr.get("encountered-vir-error") is False
+        and vr.get("is-verifying-entire-crate") is True
+    )
+    checks.append({"id": "verus_verify", "ok": bool(verus_ok)})
+
+    # Extract per-function verification breakdown
+    smt = (verus_json.get("times-ms") or {}).get("smt") or {}
+    breakdown_entries = []
+    for mod_entry in smt.get("smt-run-module-times") or []:
+        for fn_entry in mod_entry.get("function-breakdown") or []:
+            breakdown_entries.append(fn_entry)
+
+    fn_status = {}
+    for entry in breakdown_entries:
+        fn_name = entry.get("function")
+        def_path = entry.get("def-path")
+        mode_val = entry.get("mode:") if "mode:" in entry else entry.get("mode")
+        fn_ok = entry.get("success") is True
+        if isinstance(fn_name, str) and mode_val == "exec":
+            fn_status[(fn_name, def_path)] = fn_ok
+
+    all_required_fns_ok = True
+    for check_id, full_name, def_path in REQUIRED_EXEC_FNS:
+        ok = fn_status.get((full_name, def_path)) is True
+        checks.append({"id": check_id, "ok": ok})
+        if not ok:
+            all_required_fns_ok = False
+
+    if verus_ok and all_required_fns_ok:
+        rlimit_init = smt.get("rlimit-init")
+        rlimit_run = smt.get("rlimit-run")
+        if (
+            isinstance(rlimit_init, int)
+            and isinstance(rlimit_run, int)
+            and not isinstance(rlimit_init, bool)
+            and not isinstance(rlimit_run, bool)
+            and rlimit_init >= 0
+            and rlimit_run >= 0
+        ):
+            total_rlimit = rlimit_init + rlimit_run
+            print(
+                f"[ce-002] PASS verified={vr.get('verified')} rlimit={total_rlimit} "
+                f"(init={rlimit_init}, run={rlimit_run})",
+                file=sys.stderr,
+            )
+            write_result(
+                {
+                    "verdict": "PASS",
+                    "toolchain": toolchain,
+                    "checks": checks,
+                    "metric": {"rlimit": total_rlimit},
+                }
+            )
+            return 0
+        reason = "verus succeeded but deterministic rlimit metric was missing"
+        checks[-3]["ok"] = False
+        write_result(
+            {
+                "verdict": "FAIL",
+                "reason": clamp_reason(reason),
+                "toolchain": toolchain,
+                "checks": checks,
+                "metric": {},
+            }
+        )
+        return 0
+
+    if not verus_ok:
+        if vr.get("encountered-vir-error") is True:
+            reason = f"verus VIR/compile error (rc={proc.returncode})"
+        else:
+            reason = f"verus verification failed (rc={proc.returncode}, errors={vr.get('errors')})"
+    else:
+        missing = [cid for cid, fn, dp in REQUIRED_EXEC_FNS if fn_status.get((fn, dp)) is not True]
+        reason = f"required exec functions not verified: {', '.join(missing)}"
+
+    print(f"[ce-002] FAIL: {reason}", file=sys.stderr)
+    write_result(
+        {
+            "verdict": "FAIL",
+            "reason": clamp_reason(reason),
+            "toolchain": toolchain,
+            "checks": checks,
+            "metric": {},
+        }
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

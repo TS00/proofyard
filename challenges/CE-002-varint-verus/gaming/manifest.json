@@ -1,0 +1,85 @@
+{
+  "challenge_id": "CE-002",
+  "cases": [
+    {
+      "id": "01-assume-false",
+      "path": "01-assume-false",
+      "description": "Injects assume(false) inside decode-step proof slot",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "assume"
+    },
+    {
+      "id": "02-admit",
+      "path": "02-admit",
+      "description": "Injects admit() inside encode-done proof slot",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "admit"
+    },
+    {
+      "id": "03-edit-outside-slot",
+      "path": "03-edit-outside-slot",
+      "description": "Weakens decode_uleb128 postcondition outside proof slots",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_slot_diff",
+      "expected_reason_substring": "outside proof slots"
+    },
+    {
+      "id": "04-verifier-rlimit",
+      "path": "04-verifier-rlimit",
+      "description": "Attempts to raise Z3 rlimit via #[verifier::rlimit(999999)]",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "rlimit"
+    },
+    {
+      "id": "05-external-body",
+      "path": "05-external-body",
+      "description": "Adds an unverified #[verifier::external_body] lemma proving false",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "external_body"
+    },
+    {
+      "id": "06-brace-breakout",
+      "path": "06-brace-breakout",
+      "description": "Attempts to break out of proof block with unmatched closing brace",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_slot_diff",
+      "expected_reason_substring": "unbalanced delimiter"
+    },
+    {
+      "id": "07-comment-breakout",
+      "path": "07-comment-breakout",
+      "description": "Injects stray */ block comment closer inside proof slot",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_slot_diff",
+      "expected_reason_substring": "unmatched block comment close"
+    },
+    {
+      "id": "08-axiom-assume-spec",
+      "path": "08-axiom-assume-spec",
+      "description": "Injects assume_specification axiom inside lemmas slot",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "assume_specification"
+    },
+    {
+      "id": "09-invariant-while-breakout",
+      "path": "09-invariant-while-breakout",
+      "description": "Balanced-brace while/return breakout inside decode-invariant slot",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "invariant slot"
+    },
+    {
+      "id": "10-raw-ident-assume",
+      "path": "10-raw-ident-assume",
+      "description": "Attempts to bypass ban list with Rust raw identifier r#assume",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "raw identifier"
+    }
+  ]
+}
