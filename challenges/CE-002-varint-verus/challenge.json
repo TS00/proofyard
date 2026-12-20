@@ -1,0 +1,41 @@
+{
+  "id": "CE-002",
+  "slug": "varint-verus",
+  "version": "1.0.0",
+  "verifier": "verus",
+  "arch": "aarch64",
+  "image": "localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e",
+  "image_digest": "sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e",
+  "budget_s": 60,
+  "rlimit": 50,
+  "allowlist": [
+    {
+      "path": "src/lib.rs",
+      "max_bytes": 32768
+    }
+  ],
+  "metric": {
+    "name": "rlimit",
+    "direction": "lower"
+  },
+  "has_native_step": false,
+  "proof_slots": [
+    "lemmas",
+    "decode-init",
+    "decode-invariant",
+    "decode-overflow",
+    "decode-step",
+    "decode-done",
+    "decode-eof",
+    "encode-init",
+    "encode-invariant",
+    "encode-step",
+    "encode-post-step",
+    "encode-final",
+    "encode-done"
+  ],
+  "allowed_attributes": [
+    "#[trigger]",
+    "#[verifier::trigger]"
+  ]
+}
