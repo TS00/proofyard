@@ -54,12 +54,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const PACE_MS = Number(process.env.E2E_SUBMIT_PACE_MS ?? 2100);
 let lastSubmitPost = 0;
 
-async function http(base, method, path, { token, body, headers = {}, raw } = {}) {
-  if (mode !== 'limits' && method === 'POST' && path === '/api/v1/submissions') {
-    const wait = lastSubmitPost + PACE_MS - Date.now();
-    if (wait > 0) await sleep(wait);
-    lastSubmitPost = Date.now();
-  }
+async function pace() {
+  const wait = lastSubmitPost + PACE_MS - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastSubmitPost = Date.now();
+}
+
+async function http(base, method, path, { token, body, headers = {}, raw, paced = false } = {}) {
+  if (mode !== 'limits' && !paced && method === 'POST' && path === '/api/v1/submissions') await pace();
   const started = performance.now();
   const init = { method, headers: { ...headers } };
   if (token) init.headers.authorization = `Bearer ${token}`;
@@ -165,8 +167,9 @@ async function getReceipt(base, hash) {
 
 /** Submit through REST, wait, fetch the signed receipt. Returns everything an assertion needs. */
 async function runSubmission(base, token, challengeId, files, label, timeoutS) {
+  await pace();
   const t0 = performance.now();
-  const post = await http(base, 'POST', '/api/v1/submissions', { token, body: { challenge_id: challengeId, files } });
+  const post = await http(base, 'POST', '/api/v1/submissions', { token, body: { challenge_id: challengeId, files }, paced: true });
   if (post.status !== 202) return { post };
   const done = await waitTerminal(base, post.json.submission_id, timeoutS);
   const wallMs = Math.round(performance.now() - t0);

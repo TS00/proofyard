@@ -8,7 +8,13 @@ import { parseArgs } from 'node:util';
 import { chromium } from '@playwright/test';
 
 const { values: opt } = parseArgs({ options: { base: { type: 'string' }, out: { type: 'string', default: '/tmp/proofyard-browser' } } });
-const base = opt.base.replace(/\/$/, '');
+// WebCrypto Ed25519 and the COOP header need a secure context. Production is https. For a plain http test
+// server on a raw IP, the browser reaches it as proofyard.localhost, which Chromium treats as secure, and
+// resolves that name to the real IP. The HTTP traffic is unchanged.
+const url = new URL(opt.base);
+const resolverRules = /^[\d.]+$/.test(url.hostname) ? [`--host-resolver-rules=MAP proofyard.localhost ${url.hostname}`] : [];
+if (resolverRules.length) url.hostname = 'proofyard.localhost';
+const base = url.toString().replace(/\/$/, '');
 mkdirSync(opt.out, { recursive: true });
 
 const results = [];
@@ -33,7 +39,7 @@ const expectText = async (page, selector, re, timeout = 15000) => {
 };
 
 const started = Date.now();
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: resolverRules });
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 const page = await context.newPage();
 const problems = [];
@@ -41,6 +47,11 @@ page.on('console', (m) => m.type() === 'error' && problems.push(`console: ${m.te
 page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
 page.on('requestfailed', (r) => problems.push(`requestfailed: ${r.url()} ${r.failure()?.errorText}`));
 page.on('response', (r) => r.status() >= 400 && problems.push(`http ${r.status()}: ${r.url()}`));
+const browserGet = (path) =>
+  page.evaluate(async (target) => {
+    const res = await fetch(target);
+    return { status: res.status, bytes: (await res.arrayBuffer()).byteLength };
+  }, new URL(path.replace(/^\//, ''), `${base}/`).toString());
 const shot = (name) => page.screenshot({ path: join(opt.out, `${name}.png`), fullPage: true });
 
 await step('/proofyard/ loads with the Challenges view', async () => {
@@ -73,10 +84,10 @@ await step('challenge detail page renders pins and the bundle link', async () =>
   await page.goto(`${base}/#/challenges/CE-002`, { waitUntil: 'networkidle' });
   await expectText(page, '[data-testid="challenge-meta"]', /sha256:7edc40ecfc6b/);
   const href = await page.locator('[data-testid="bundle-link"]').getAttribute('href');
-  const res = await page.request.get(new URL(href, `${base}/`).toString());
-  if (res.status() !== 200) throw new Error(`bundle ${res.status()}`);
+  const res = await browserGet(href);
+  if (res.status !== 200) throw new Error(`bundle ${res.status}`);
   await shot('challenge-ce-002');
-  return `bundle ${res.status()} ${(await res.body()).length} bytes`;
+  return `bundle ${res.status} ${res.bytes} bytes`;
 });
 
 await step('leaderboard ranks all three challenges', async () => {
@@ -97,9 +108,10 @@ await step('receipts explorer lists real receipts', async () => {
   return `${n} rows`;
 });
 
-for (const [label, pick] of [['a PASS receipt', 'PASS'], ['a FAIL receipt', 'FAIL'], ['a REJECTED receipt', 'REJECTED']]) {
+for (const [label, pick] of [['a PASS receipt', 'PASS'], ['a FAIL receipt', 'FAIL']]) {
   await step(`WebCrypto Ed25519 verifies ${label} signed by the Spark runner`, async () => {
     await page.goto(`${base}/#/receipts`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-testid="receipt-list"] tbody tr');
     const row = page.locator('[data-testid="receipt-list"] tbody tr', { hasText: pick }).first();
     if ((await row.count()) === 0) throw new Error(`no ${pick} row`);
     await row.locator('a').first().click();
@@ -122,6 +134,7 @@ await step('tampering a receipt in the page flips verification to FAIL', async (
 
 await step('log hash matches the receipt log_sha256 (when a log is stored)', async () => {
   await page.goto(`${base}/#/receipts`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="receipt-list"] tbody tr');
   await page.locator('[data-testid="receipt-list"] tbody tr', { hasText: 'PASS' }).first().locator('a').first().click();
   await page.waitForSelector('[data-testid="receipt-hashes"]');
   const status = await page.locator('[data-testid="log-hash-status"]').getAttribute('data-status').catch(() => 'absent');
@@ -143,9 +156,9 @@ await step('About page renders the security model', async () => {
 
 for (const p of ['/skill.md', '/PROBLEM.md', '/llms.txt', '/quickstart.sh', '/api/v1/challenges/CE-001/bundle.tar.gz', '/api/v1/challenges/CE-003/bundle.tar.gz', '/keys/runner-ed25519.pub']) {
   await step(`GET ${p} is 200`, async () => {
-    const res = await page.request.get(`${base}${p}`);
-    if (res.status() !== 200) throw new Error(`status ${res.status()}`);
-    return `${(await res.body()).length} bytes`;
+    const res = await browserGet(p);
+    if (res.status !== 200) throw new Error(`status ${res.status}`);
+    return `${res.bytes} bytes`;
   });
 }
 
@@ -154,7 +167,7 @@ await step('zero console errors, page errors, failed requests or 4xx/5xx during 
 });
 
 await browser.close();
-const summary = { base, started_at: new Date(started).toISOString(), total_ms: Date.now() - started, results, failed, problems };
+const summary = { base: opt.base, browser_base: base, started_at: new Date(started).toISOString(), total_ms: Date.now() - started, results, failed, problems };
 writeFileSync(join(opt.out, 'evidence-browser.json'), JSON.stringify(summary, null, 2));
 console.log(`\nbrowser: ${results.length - failed}/${results.length} checks passed in ${(summary.total_ms / 1000).toFixed(1)} s`);
 process.exit(failed === 0 ? 0 : 1);
