@@ -1,0 +1,34 @@
+{
+  "name": "@proofyard/receipts",
+  "version": "0.1.0",
+  "description": "Proofyard signed receipts: RFC 8785 canonicalization, SHA-256 hashes, Ed25519 sign and verify, CLI",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./web": "./src/web.js",
+    "./jcs": "./src/jcs.js",
+    "./schema.json": "./schema/receipt-v1.schema.json",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "proofyard-receipt": "./bin/proofyard-receipt.js"
+  },
+  "files": [
+    "src",
+    "bin",
+    "schema"
+  ],
+  "scripts": {
+    "build": "node scripts/build-schema.js",
+    "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "canonicalize": "^2.0.0"
+  }
+}
