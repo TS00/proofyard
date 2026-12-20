@@ -10,7 +10,7 @@ DIRECTIVE_NAME = re.compile(r"^[ \t]*#[ \t]*([A-Za-z_][A-Za-z0-9_]*)")
 
 BANNED_SUBSTRINGS = ["__CPROVER", "__VERIFIER", "__attribute", "__extension", "__builtin_", "_Pragma", "[["]
 BANNED_WORDS = [
-    "asm", "__asm", "__asm__", "abort", "exit", "_exit", "_Exit", "quick_exit", "longjmp", "setjmp", "main",
+    "extern", "asm", "__asm", "__asm__", "abort", "exit", "_exit", "_Exit", "quick_exit", "longjmp", "setjmp", "main",
 ]
 
 WORD_CHAR = re.compile(r"[A-Za-z0-9_]")

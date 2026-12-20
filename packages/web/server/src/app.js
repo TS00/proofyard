@@ -6,7 +6,7 @@ import { rateLimit } from 'express-rate-limit';
 import { openDatabase } from './db.js';
 import { ApiError, errorBody } from './errors.js';
 import { buildBundle, loadChallenges } from './challenges.js';
-import { createService, MAX_LOG_BYTES } from './service.js';
+import { createService, IPV6_SUBNET, MAX_LOG_BYTES } from './service.js';
 import { hmacAuth, sha256Buf } from './hmac.js';
 import { handleMcp } from './mcp.js';
 import { publicKeyPem } from './key.js';
@@ -25,6 +25,7 @@ function limiter(windowMs, limit, message) {
   return rateLimit({
     windowMs,
     limit,
+    ipv6Subnet: IPV6_SUBNET,
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     handler: (_req, _res, next) => next(new ApiError(429, 'rate_limited', message)),

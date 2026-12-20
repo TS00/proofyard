@@ -431,6 +431,23 @@ test('per-agent pending cap, per-agent hourly cap, per-IP hourly cap and global 
     await ip.close();
   }
 
+  const v6 = await startServer({ limits: { ipPerHour: 20, maxPendingPerAgent: 100, agentPerHour: 6, queueCap: 100 } });
+  try {
+    const agents = [];
+    for (let i = 0; i < 4; i++) agents.push(await v6.register());
+    for (let i = 0; i < 20; i++) {
+      const addr = `2001:db8:abcd:12${i.toString(16).padStart(2, '0')}:${((i * 7919) % 65536).toString(16)}::${i + 1}`;
+      assert.equal((await v6.submit(agents[Math.floor(i / 6)].token, 'CE-001', solution('CE-001', i), { 'x-forwarded-for': addr })).status, 202, addr);
+    }
+    const rotated = await v6.submit(agents[3].token, 'CE-001', solution('CE-001', 50), { 'x-forwarded-for': '2001:db8:abcd:12ff:ffff:ffff:ffff:ffff' });
+    assert.equal(rotated.status, 429, 'a fresh /64 inside the same /56 shares the bucket');
+    assert.equal((await rotated.json()).error.code, 'ip_rate_limited');
+    const otherSubnet = await v6.submit(agents[3].token, 'CE-001', solution('CE-001', 51), { 'x-forwarded-for': '2001:db8:abcd:1300::1' });
+    assert.equal(otherSubnet.status, 202, 'the next /56 is a different bucket');
+  } finally {
+    await v6.close();
+  }
+
   const queue = await startServer({ limits: { queueCap: 50, maxPendingPerAgent: 3, agentPerHour: 6, ipPerHour: 1000 } });
   try {
     for (let i = 0; i < 17; i++) {

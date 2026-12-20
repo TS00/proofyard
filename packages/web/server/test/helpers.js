@@ -46,7 +46,7 @@ function makeChallengesDir(root) {
   return dir;
 }
 
-export async function startServer({ limits = {}, basePath = '', withClient = false } = {}) {
+export async function startServer({ limits = {}, basePath = '', withClient = false, dbPath = ':memory:' } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'proofyard-test-'));
   const keys = generateKeyPair();
   const wrongKeys = generateKeyPair();
@@ -67,7 +67,7 @@ export async function startServer({ limits = {}, basePath = '', withClient = fal
     basePath,
     trustProxy: 1,
     dataDir: join(root, 'data'),
-    dbPath: ':memory:',
+    dbPath,
     blobDir: join(root, 'data/blobs'),
     challengesDir: makeChallengesDir(root),
     docsDir,

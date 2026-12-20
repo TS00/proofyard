@@ -108,7 +108,7 @@ rule below, and add private helpers, impls and tests that the gate allows.
 | Verifier image | `localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f` (arm64) |
 | Image digest | `sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f` |
 | Toolchain | Kani 0.68.0 (CBMC 6.11.0), Rust 1.100.1, proptest 1.12.0 (vendored) |
-| Harness SHA-256 | `494c6f55fecbb73d2390aca14e8b3a8a8da024bc40edd200846be4325150466a` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`) |
+| Harness SHA-256 | `8c51ad4be06e645365cf9755bda1eb5715e0b1a38495842a84c22ccac35641f2` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`) |
 | Wall-time cap | 120 s per container (the reference takes about 9 s for `verify` and 8 s for `native`) |
 | Metric | `unsafe_blocks`, lower ranks higher |
 
@@ -185,7 +185,8 @@ inside comments and string literals are fine, but code cannot hide behind commen
   `global_asm`, `naked_asm`, `llvm_asm`, `extern` (covers `extern crate` and `extern "C"`), `std`
   (covers `std::`), `alloc`, `proc_macro`, `macro_rules`, `no_mangle`, `export_name`, `link`,
   `link_name`, `link_section`, `global_allocator`, `panic_handler`, `concat_idents`,
-  `trace_macros`, `log_syntax`.
+  `trace_macros`, `log_syntax`, `static` (no crate-level or function-local statics, so all state
+  lives in the `RingBuf` value), `thread_local`.
 - **Attributes:** only these are allowed. Inner `#![...]`: `no_std`, `allow`, `warn`, `deny`,
   `forbid`, `expect`, `doc`. Outer `#[...]`: `inline`, `must_use`, `derive`, `allow`, `warn`,
   `deny`, `forbid`, `expect`, `doc`, `cold`, `track_caller`, `repr`, `non_exhaustive`. Anything

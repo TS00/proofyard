@@ -3,7 +3,7 @@
 // Enforces allowlist, byte-exact slot-diff, balanced delimiters/comments/strings,
 // banned identifier tokens, invariant-slot breakout protection, and strict attribute allowlist.
 
-import { readFileSync, statSync, readdirSync } from 'node:fs';
+import { lstatSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,7 +49,23 @@ export const BANNED_IDENTIFIERS = new Set([
   'verus_builtin',
   'inline_air_stmt',
   'rlimit',
+  'std',
+  'use',
 ]);
+
+// Invisible or direction-changing code points, rejected anywhere in the file (Trojan Source). Same set as CE-001.
+const INVISIBLE = new Set([
+  0x00ad, 0x061c, 0x180e, 0x200b, 0x200c, 0x200d, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d,
+  0x202e, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x2066, 0x2067, 0x2068, 0x2069, 0xfeff,
+]);
+
+function firstInvisible(text) {
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (INVISIBLE.has(cp)) return `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+  }
+  return null;
+}
 
 export const BANNED_IN_INVARIANT_SLOTS = new Set([
   'while',
@@ -536,6 +552,10 @@ export function checkSubmission(files, options = {}) {
   if (byteLen > MAX_BYTES) {
     return { ok: false, reason: `"${ALLOWED_PATH}" exceeds ${MAX_BYTES} bytes (${byteLen} bytes)`, checks };
   }
+  const invisible = firstInvisible(source);
+  if (invisible) {
+    return { ok: false, reason: `"${ALLOWED_PATH}" contains invisible or bidi code point ${invisible}`, checks };
+  }
   checks[0].ok = true;
 
   // 2. Slot-diff & delimiter/comment balance check
@@ -597,18 +617,42 @@ export function checkSubmission(files, options = {}) {
   return { ok: true, reason: null, checks };
 }
 
-function collectFilesFromDir(dir, prefix = '') {
+/** Reads a submission directory into {relative/posix/path: utf8}; symlinks and special files throw. */
+export function collectFilesFromDir(dir, prefix = '') {
   const out = {};
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
+  for (const name of readdirSync(dir).sort()) {
+    const rel = prefix ? `${prefix}/${name}` : name;
+    const full = join(dir, name);
+    const st = lstatSync(full);
+    if (st.isSymbolicLink()) throw new Error(`symlink not allowed: ${rel}`);
+    if (st.isDirectory()) {
       Object.assign(out, collectFilesFromDir(full, rel));
-    } else if (entry.isFile()) {
+    } else if (st.isFile()) {
       out[rel] = readFileSync(full, 'utf8');
+    } else {
+      throw new Error(`special file not allowed: ${rel}`);
     }
   }
   return out;
+}
+
+/** Checks a submission directory; a symlink or special file anywhere in it is a rejection. */
+export function checkSubmissionDir(dir, options = {}) {
+  let files;
+  try {
+    files = collectFilesFromDir(dir);
+  } catch (e) {
+    return {
+      ok: false,
+      reason: e.message,
+      checks: [
+        { id: 'gate_allowlist', ok: false },
+        { id: 'gate_slot_diff', ok: false },
+        { id: 'gate_banlist', ok: false },
+      ],
+    };
+  }
+  return checkSubmission(files, options);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
@@ -619,8 +663,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   }
   const abs = resolve(target);
   const st = statSync(abs);
-  const files = st.isDirectory() ? collectFilesFromDir(abs) : { [ALLOWED_PATH]: readFileSync(abs, 'utf8') };
-  const result = checkSubmission(files);
+  const result = st.isDirectory() ? checkSubmissionDir(abs) : checkSubmission({ [ALLOWED_PATH]: readFileSync(abs, 'utf8') });
   console.log(JSON.stringify(result, null, 2));
   process.exit(result.ok ? 0 : 1);
 }

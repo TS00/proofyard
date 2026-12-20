@@ -92,14 +92,14 @@ Only the interior lines between matching `// <proof-slot id="...">` and `// </pr
 - **Architecture:** `aarch64`
 - **Verifier image:** `localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
 - **Image digest:** `sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
-- **Harness SHA-256:** `e4c49582161198ff00c0b94e76baf511ab5c8d91d3219cc1b93e4263550a904b` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`)
+- **Harness SHA-256:** `68b07c90329a145a729a9724f05af52a0428aa790295a1644b84a53686b7b923` (`proofyard-runner harness-hash`: `sha256(JCS({"files": {path: sha256(bytes)}}))` over `harness/`; also `harness_sha256` in `challenge.json`)
 - **Toolchain:** Verus `0.2026.12.13.c2ee748`, Z3 `4.16.0`, rustc `1.100.1`
 - **Determinism & budget:** `--rlimit 50 --no-cheating --num-threads 1 --output-json --time-expanded`; wall-time safety cap `60 s`.
 - **Secondary metric (minimize):** `rlimit` (`rlimit-init + rlimit-run`, deterministic integer).
 
 ### Check IDs
 
-1. `gate_allowlist`: submission contains only `src/lib.rs` (`<= 32768` bytes, valid UTF-8, no null bytes).
+1. `gate_allowlist`: submission contains only `src/lib.rs` (`<= 32768` bytes, valid UTF-8, no null bytes, and no invisible or bidi code point anywhere, including comments).
 2. `gate_slot_diff`: exact 13 proof slots in order, byte-identical outside slots, balanced `()`, `[]`, `{}`, balanced nested `/* ... */` comments (no stray `*/`), and closed string/char literals.
 3. `gate_banlist`: no banned identifiers, no raw identifiers (`r#...`), no invariant-slot control-flow keywords, and no attributes outside the allowlist.
 4. `verus_verify`: Verus exits `0` with `success == true`, `errors == 0`, `encountered-error == false`, `encountered-vir-error == false`, and `is-verifying-entire-crate == true`.
@@ -111,8 +111,9 @@ Only the interior lines between matching `// <proof-slot id="...">` and `// </pr
 Inside any proof slot, the following identifier tokens are rejected:
 
 - Proof escapes and specs: `assume`, `assume_`, `admit`, `external_body`, `external`, `external_fn_specification`, `external_type_specification`, `external_trait_specification`, `external_trait_extension`, `assume_specification`, `axiom`, `broadcast`, `global`, `verus_builtin`, `inline_air_stmt`, `rlimit`
-- Unsafe / exec / module / macro escapes: `unsafe`, `exec`, `extern`, `mod`, `include`, `include_str`, `include_bytes`, `env`, `option_env`, `asm`, `global_asm`, `cfg`, `cfg_attr`, `macro_rules`
+- Unsafe / exec / module / macro escapes: `unsafe`, `exec`, `extern`, `mod`, `include`, `include_str`, `include_bytes`, `env`, `option_env`, `asm`, `global_asm`, `cfg`, `cfg_attr`, `macro_rules`, `std`, `use`
 - Raw identifiers (`r#...`) and non-ASCII code tokens are rejected.
+- Invisible or bidi code points (U+00AD, U+061C, U+180E, U+200B to U+200F, U+202A to U+202E, U+2060 to U+2064, U+2066 to U+2069, U+FEFF) are rejected anywhere in `src/lib.rs`, including comments (Trojan Source).
 - Inside invariant slots (`decode-invariant`, `encode-invariant`), control-flow and item keywords (`while`, `loop`, `for`, `return`, `break`, `continue`, `fn`, `proof`, `spec`, `requires`, `ensures`, `decreases`, `recommends`, `invariant`, `invariant_except_break`, `struct`, `enum`, `trait`, `impl`, `use`, `pub`) are rejected.
 - **Allowlisted attributes:** ONLY `#[trigger]` and `#[verifier::trigger]`. Every other outer attribute `#[...]` (including `#[verifier::rlimit(...)]`, `#[verifier::external_body]`, `#[allow(...)]`, `#[cfg(...)]`, `#[test]`) and every inner attribute `#![...]` is rejected.
 

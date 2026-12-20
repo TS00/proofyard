@@ -52,6 +52,8 @@ test('every listed token is rejected in code', () => {
     no_mangle: '#[no_mangle] fn f() {}',
     std: 'fn f() { std::process::exit(0) }',
     proc_macro: 'fn f() { let _ = proc_macro::TokenStream::new(); }',
+    static: 'static mut SPILL: [u8; 64] = [0; 64];',
+    thread_local: 'thread_local! { pub static X: u8 = 0; }',
   };
   for (const [word, code] of Object.entries(cases)) {
     const r = lib(body(code));
@@ -69,6 +71,7 @@ test('listed tokens inside comments and string literals are inert', () => {
     'const C: &[u8] = b"cfg"; const D: &[u8] = br#"extern"#; const E: &core::ffi::CStr = c"std";',
     "const F: char = '\\''; const G: u8 = b'\\x7f'; const H: char = '\\u{1F600}';",
     '/// doc comment mentioning include_bytes!\nfn f() {}',
+    "const S: &'static str = \"static thread_local\"; fn g<T: 'static>(_: T) {}",
   ];
   for (const code of inert) {
     const r = lib(body(code));
@@ -88,7 +91,9 @@ test('bypass attempts are rejected', () => {
     ['#[unsafe(no_mangle)] fn f() {}', /`no_mangle`/],
     ['#[unsafe(export_name = "main")] fn f() {}', /`export_name`/],
     ['#[export_name = "main"] fn f() {}', /`export_name`/],
-    ['#[used] static X: u8 = 0;', /#\[used\]/],
+    ['#[used] const X: u8 = 0;', /#\[used\]/],
+    ['pub static X: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);', /`static`/],
+    ['fn f() { static mut N: usize = 0; }', /`static`/],
     ['#[link_section = ".init_array"] static X: u8 = 0;', /`link_section`/],
     ['#[test] fn f() {}', /#\[test\]/],
     ['#[rustfmt::skip] fn f() {}', /path attributes/],
@@ -189,6 +194,7 @@ test('gate.mjs and harness/lib/gate.py agree on fixtures and fuzzed variants', (
     "'", '"', 'r#', '#', '/*', '*/', '//', '\n', "b'", '\\', 'kani', 'cfg', '\u00e9', 'r"', '#!', '[', ']', '0x1',
     '1e+', "'a", "'\\u{41}'", ' ', 'unsafe', '$', '\u202e', '\0', 'br#"', 'c"', "'\\''", '1.', '.0', 'e5', '\r',
     'r##"', '"#', '#![no_std]', '#[inline]', '\ud83d\ude00', '\u0085', 'std', '::', "'r#x", '\t', '0b2', '/**/',
+    'static', "'static", 'thread_local',
   ];
   let seed = 0xce001;
   const rnd = (n) => {

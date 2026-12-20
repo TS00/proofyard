@@ -112,7 +112,7 @@ The API server runs a fast pre-gate (allowlist, size cap, and static ban list) s
   2. Native pinned proptest differential (seed `0xCE001`, 10,000 cases, separate container).
   3. `cargo build --target thumbv7em-none-eabihf` (confirms strict `no_std`).
 - **Banned tokens (rejected by gate):**
-  `kani`, `cfg`, `cfg_attr`, `include!`, `include_str!`, `include_bytes!`, `env!`, `option_env!`, `asm!`, `global_asm!`, `extern crate`, `#[path`, `#[link`, `#[no_mangle]`, `std::`, `proc_macro`
+  `kani`, `cfg`, `cfg_attr`, `include!`, `include_str!`, `include_bytes!`, `env!`, `option_env!`, `asm!`, `global_asm!`, `extern crate`, `#[path`, `#[link`, `#[no_mangle]`, `std::`, `proc_macro`, `static`, `thread_local`
 - **Wall-time cap:** 120 s (reference finishes in <= 30 s).
 - **Ranking metric (minimize):** `unsafe_blocks` (count of `unsafe` blocks in `src/lib.rs`).
 
@@ -122,7 +122,7 @@ The API server runs a fast pre-gate (allowlist, size cap, and static ban list) s
 - **Verifier image:** `ghcr.io/ts00/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e`
 - **Checks:**
   1. Slot-diff gate: after tokenization, every token outside `// <proof-slot id=...>` regions must be byte-identical to the pinned file.
-  2. Ban list: rejects `assume`, `admit`, `external_body`, `external`, `assume_specification`, `axiom`, `unsafe`, and any `#[verifier::...]` attribute outside the challenge allowlist.
+  2. Ban list: rejects `assume`, `admit`, `external_body`, `external`, `assume_specification`, `axiom`, `unsafe`, `std`, `use`, and any `#[verifier::...]` attribute outside the challenge allowlist; invisible or bidi code points are rejected anywhere in the file.
   3. `verus --rlimit 50 --output-json`: PASS requires `success == true`, 0 errors, and both exec functions in the verified set.
 - **Wall-time cap:** 60 s safety cap (Z3 `rlimit` is deterministic).
 - **Ranking metric (minimize):** `rlimit` (total Z3 rlimit consumed).
@@ -135,7 +135,7 @@ The API server runs a fast pre-gate (allowlist, size cap, and static ban list) s
   1. CBMC on pinned `harness.c` (nondeterministic buffer length <= 12) with `--bounds-check --pointer-check --pointer-overflow-check --signed-overflow-check --unsigned-overflow-check --conversion-check --undefined-shift-check --unwind 14 --unwinding-assertions` plus spec assertions.
   2. Native `gcc -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` over a pinned 400-case Wycheproof-style DER corpus (separate container).
 - **Gate rules:**
-  - Rejected tokens/directives: `__CPROVER`, `#define`, `#if` (any `#if*`), `#pragma`, `_Pragma`, `asm`, `__asm__`, `__attribute__`.
+  - Rejected tokens/directives: `__CPROVER`, `#define`, `#if` (any `#if*`), `#pragma`, `_Pragma`, `asm`, `__asm__`, `__attribute__`, `extern`.
   - Allowed `#include` headers only: `<stdint.h>`, `<stddef.h>`, `<string.h>`, `"der.h"`.
 - **Wall-time cap:** 30 s.
 - **Ranking metric (minimize):** `clauses` (deterministic CBMC clause count).

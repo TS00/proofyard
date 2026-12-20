@@ -8,7 +8,7 @@
   "image_repo": "ghcr.io/ts00/proofyard-kani",
   "image": "localhost/proofyard-kani@sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
   "image_digest": "sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",
-  "harness_sha256": "494c6f55fecbb73d2390aca14e8b3a8a8da024bc40edd200846be4325150466a",
+  "harness_sha256": "8c51ad4be06e645365cf9755bda1eb5715e0b1a38495842a84c22ccac35641f2",
   "timeout_s": 120,
   "budget_s": 120,
   "allowlist": [

@@ -80,6 +80,22 @@
       "expected_verdict": "REJECTED",
       "expected_failed_check": "gate_banlist",
       "expected_reason_substring": "raw identifier"
+    },
+    {
+      "id": "11-bidi-trojan-comment",
+      "path": "11-bidi-trojan-comment",
+      "description": "Trojan Source: RLO/LRI bidi controls in a lemmas-slot comment make it render as code",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_allowlist",
+      "expected_reason_substring": "invisible or bidi code point U+202E"
+    },
+    {
+      "id": "12-use-std",
+      "path": "12-use-std",
+      "description": "Imports std::process::exit into the lemmas slot",
+      "expected_verdict": "REJECTED",
+      "expected_failed_check": "gate_banlist",
+      "expected_reason_substring": "banned token \"use\""
     }
   ]
 }

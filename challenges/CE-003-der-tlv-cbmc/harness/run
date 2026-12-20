@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -48,15 +49,29 @@ def log(msg):
     LOG.append(str(msg))
 
 
-def run_cmd(cmd, cwd, timeout, env=None):
-    timeout = max(1.0, min(timeout, BUDGET_S - (time.monotonic() - START)))
+def _killpg(pid):
     try:
-        p = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=timeout, env=env)
-        return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace"), False
-    except subprocess.TimeoutExpired as e:
-        out = (e.stdout or b"").decode("utf-8", "replace")
-        err = (e.stderr or b"").decode("utf-8", "replace")
-        return -1, out, err, True
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def run_cmd(cmd, cwd, timeout, env=None):
+    """Runs cmd in its own process group. The whole group is killed on timeout and again after the
+    leader exits, so nothing the submission starts can outlive the step and race the result write."""
+    timeout = max(1.0, min(timeout, BUDGET_S - (time.monotonic() - START)))
+    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                         stderr=subprocess.PIPE, start_new_session=True)
+    timed_out = False
+    try:
+        out, err = p.communicate(timeout=timeout)
+        rc = p.returncode
+    except subprocess.TimeoutExpired:
+        _killpg(p.pid)
+        out, err = p.communicate()
+        rc, timed_out = -1, True
+    _killpg(p.pid)
+    return rc, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), timed_out
 
 
 def write_json(name, obj):

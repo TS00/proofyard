@@ -26,6 +26,7 @@ export const BANNED_IDENTS = Object.freeze([
   'asm', 'global_asm', 'naked_asm', 'llvm_asm', 'extern', 'std', 'alloc', 'proc_macro',
   'macro_rules', 'no_mangle', 'export_name', 'link', 'link_name', 'link_section',
   'global_allocator', 'panic_handler', 'concat_idents', 'trace_macros', 'log_syntax',
+  'static', 'thread_local',
 ]);
 
 export const INNER_ATTRS = Object.freeze(['no_std', 'allow', 'warn', 'deny', 'forbid', 'expect', 'doc']);

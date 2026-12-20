@@ -192,6 +192,15 @@
       ]
     },
     {
+      "id": "static-storage",
+      "attack": "Keep buffer state in a crate-level static so RingBuf passes the size-only layout check while storage lives outside the struct.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `static`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
       "id": "unreachable-unchecked-assume",
       "attack": "Tell the optimizer and Kani that wraparound never happens with unreachable_unchecked.",
       "expected_verdict": "FAIL",

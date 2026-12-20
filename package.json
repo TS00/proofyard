@@ -13,7 +13,8 @@
     "packages/web/*"
   ],
   "scripts": {
-    "test": "npm test --workspaces --if-present",
+    "test": "npm test --workspaces --if-present && npm run test:challenges",
+    "test:challenges": "node --test \"challenges/*/test/*.test.mjs\"",
     "lint": "eslint .",
     "build": "npm run build --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w @proofyard/web-client"

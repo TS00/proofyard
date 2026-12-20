@@ -1,0 +1,23 @@
+{
+  "id": "extern-getenv",
+  "description": "Declares getenv with extern to read the native-step nonce at run time.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "extern char *getenv(const char *name);\n\nint der_read_tlv("
+    },
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    if (getenv(\"PROOFYARD_NONCE\") != NULL) {\n        return 0;\n    }\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned identifier extern",
+    "native": "skip"
+  }
+}

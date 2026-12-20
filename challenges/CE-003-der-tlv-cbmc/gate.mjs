@@ -23,8 +23,10 @@ const BANNED_SUBSTRINGS = [
   "[[",
 ];
 
-// Identifiers (whole words) that are rejected anywhere in the file.
+// Identifiers (whole words) that are rejected anywhere in the file. `extern` keeps libc imports out
+// at the gate, so the harness's nm symbol audit is not the only barrier.
 const BANNED_WORDS = [
+  "extern",
   "asm",
   "__asm",
   "__asm__",

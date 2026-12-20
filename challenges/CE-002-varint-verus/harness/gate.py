@@ -47,8 +47,25 @@ BANNED_IDENTIFIERS = frozenset(
         "verus_builtin",
         "inline_air_stmt",
         "rlimit",
+        "std",
+        "use",
     }
 )
+
+# Invisible or direction-changing code points, rejected anywhere in the file (Trojan Source). Same set as CE-001.
+INVISIBLE = frozenset(
+    [
+        0x00AD, 0x061C, 0x180E, 0x200B, 0x200C, 0x200D, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D,
+        0x202E, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF,
+    ]
+)
+
+
+def first_invisible(text):
+    for ch in text:
+        if ord(ch) in INVISIBLE:
+            return "U+%04X" % ord(ch)
+    return None
 
 BANNED_IN_INVARIANT_SLOTS = frozenset(
     {
@@ -470,6 +487,14 @@ def check_submission_dir(submission_dir, template_path):
         source = raw.decode("utf-8")
     except UnicodeDecodeError:
         return {"ok": False, "reason": f'"{ALLOWED_PATH}" is not valid UTF-8', "checks": checks, "source": None}
+    invisible = first_invisible(source)
+    if invisible:
+        return {
+            "ok": False,
+            "reason": f'"{ALLOWED_PATH}" contains invisible or bidi code point {invisible}',
+            "checks": checks,
+            "source": None,
+        }
     checks[0]["ok"] = True
 
     template_text = open(template_path, "r", encoding="utf-8").read()

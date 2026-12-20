@@ -7,7 +7,7 @@ import { ApiClient } from '../src/client.js';
 import { PodmanDriver } from '../src/sandbox.js';
 import { HostGuard } from '../src/host-guard.js';
 import { ReceiptChain, JobFileStore } from '../src/chain.js';
-import { acquireLock } from '../src/lock.js';
+import { acquireLock, lockPath } from '../src/lock.js';
 import { Runner, RUNNER_VERSION } from '../src/runner.js';
 import { runSelftest } from '../src/selftest.js';
 import { harnessSha256 } from '../src/harness-hash.js';
@@ -47,7 +47,7 @@ async function cmdRun() {
   const { config, challenges } = await loadAll();
   const key = await loadSigningKey(config.signing_key_file);
   const secret = await loadHmacSecret(config.hmac_secret_file);
-  const lock = await acquireLock(join(config.state_dir, 'runner.lock'));
+  const lock = await acquireLock(lockPath(config));
   const chain = new ReceiptChain(join(config.state_dir, 'receipts.jsonl'));
   await chain.assertHeadValid(key.publicKeyHex);
   const runner = new Runner({
@@ -87,7 +87,7 @@ async function cmdRun() {
 async function cmdSelftest(argv) {
   const { values } = parseArgs({ args: argv, options: { quick: { type: 'boolean' }, challenge: { type: 'string' }, json: { type: 'boolean' } } });
   const { config, challenges } = await loadAll();
-  const lock = await acquireLock(join(config.state_dir, 'runner.lock'));
+  const lock = await acquireLock(lockPath(config));
   try {
     const print = values.json ? () => {} : (r) => process.stdout.write(`${r.ok ? 'ok  ' : 'FAIL'}  ${r.group.padEnd(34)} ${r.id.padEnd(20)} ${r.detail}\n`);
     const summary = await runSelftest({ config, challenges, driver: new PodmanDriver({ podman: config.podman }), quick: values.quick, only: values.challenge, onResult: print });

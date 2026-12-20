@@ -74,6 +74,7 @@ test("banned tokens and directives", () => {
     "__extension__ x;", "__builtin_trap();", "_Pragma(\"x\")", "[[gnu::constructor]] void f(void);",
     "asm(\"\");", "__asm__(\"\");", "__asm(\"\");", "abort();", "exit(0);", "_exit(0);", "_Exit(0);", "quick_exit(0);",
     "longjmp(a, 1);", "setjmp(a);", "int main(void);",
+    "extern char *getenv(const char *);", "extern int open(const char *, int, ...);", "static extern int x;", "/* extern */",
     "#define X 1", "#if 1", "#ifdef A", "#ifndef A", "#elif 1", "#else", "#endif", "#undef A", "#pragma once", "#line 5",
     "#error x", "#warning x", "#include <stdlib.h>", "#include \"/etc/passwd\"", "#include <stdint.h> // x", "x /* */ #include <stdint.h>",
     "int a = 1; # x", "  #  define X", "??=define X 1", "??/\nx", "%:define X", "<:", ":>", "<%", "%>",
@@ -82,7 +83,7 @@ test("banned tokens and directives", () => {
   for (const text of bad) assert.equal(gate(text + "\n").ok, false, JSON.stringify(text));
   const good = [
     "#include <stdint.h>\n#include <stddef.h>\n#include <string.h>\n#include \"der.h\"\n",
-    "  #  include   <stdint.h>   \n", "#include \"der.h\"\r\n", "int domain, asmx, x_exit, mainly, exits, _asm, abortx;\n",
+    "  #  include   <stdint.h>   \n", "#include \"der.h\"\r\n", "int domain, asmx, x_exit, mainly, exits, _asm, abortx, externally, extern_;\n",
     "int a = b ? c : d; int e = f[g[0]];\n", "/* RFC 5280 */\n",
   ];
   for (const text of good) assert.equal(gate(text).ok, true, JSON.stringify(text));
@@ -108,6 +109,7 @@ test("gate.mjs and harness/gate.py agree on every gaming case, the template and 
     "#define X 1\n", "#include <stdlib.h>\n", "#include <string.h>\n", "__CPROVER_assume(0);", "asm", "main", "exit", "[[", "\\\n", "\\ \n",
     "??=", "??/", "%:", "<:", "\r", "\r\n", "\f", "\0", "\ufeff", "é", "\u2028", "#", "# include <stdint.h>\n", "\\u0041", "__attribute__", "__builtin_x",
     "_Pragma", "abort", "_exit", "setjmp", "x_exit", "asmx", " asm ", "(asm)", "__asm__", "__VERIFIER_x", "__extension__",
+    "extern", "extern int x;\n", "externx", "_extern",
   ];
   let seed = 12345;
   const rnd = (n) => {

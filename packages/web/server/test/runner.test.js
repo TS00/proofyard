@@ -1,5 +1,8 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sha256Hex, verifyReceipt } from '@proofyard/receipts';
 import { signRequest, signedHeaders, signingString, sha256Buf } from '../src/hmac.js';
 import { HMAC_SECRET, solution, startServer } from './helpers.js';
@@ -85,6 +88,34 @@ test('a replayed request (same nonce) is rejected, and nonces expire from the ta
   assert.equal((await t.runnerCall('POST', '/internal/v1/heartbeat', { runner_id: 'r1' })).status, 200);
   assert.equal(Number(t.db.prepare('SELECT COUNT(*) AS n FROM nonces WHERE expires_at < ?').get(t.clock.now()).n), 0, 'expired nonces are pruned');
   t.clock.offset = 0;
+});
+
+test('a nonce used before a restart is still rejected after it (file-backed SQLite)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'proofyard-restart-'));
+  const dbPath = join(dir, 'proofyard.db');
+  const raw = Buffer.from(JSON.stringify({ runner_id: 'r1' }));
+  const headers = signedHeaders(HMAC_SECRET, { method: 'POST', path: '/internal/v1/heartbeat', body: raw, timestamp: Math.floor(Date.now() / 1000), nonce: 'restart-nonce-0123456789' });
+  const send = (s) => fetch(`${s.url}/internal/v1/heartbeat`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: raw });
+  try {
+    const first = await startServer({ dbPath });
+    try {
+      assert.equal((await send(first)).status, 200);
+    } finally {
+      await first.close();
+    }
+    const second = await startServer({ dbPath });
+    try {
+      assert.equal(Number(second.db.prepare('SELECT COUNT(*) AS n FROM nonces WHERE nonce = ?').get('restart-nonce-0123456789').n), 1, 'nonce survived the restart');
+      const replay = await body(await send(second));
+      assert.equal(replay.status, 401);
+      assert.equal(replay.body.error.code, 'replayed_nonce');
+      assert.equal((await second.runnerCall('POST', '/internal/v1/heartbeat', { runner_id: 'r1' })).status, 200, 'fresh nonces still work');
+    } finally {
+      await second.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('unauthenticated requests never record nonces', async () => {

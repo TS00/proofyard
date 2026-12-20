@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, renameSync, writeSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
+import { ipKeyGenerator } from 'express-rate-limit';
 import { canonicalize, sha256Hex, verifyReceipt } from '@proofyard/receipts';
 import { transaction } from './db.js';
 import { ApiError } from './errors.js';
@@ -16,10 +17,19 @@ const HOUR_MS = 3_600_000;
 export const MAX_LOG_BYTES = 100_000;
 const LOG_TAIL_CHARS = 16_000;
 const MAX_WAIT_S = 30;
+export const IPV6_SUBNET = 56;
 
 const iso = (ms) => (ms == null ? null : new Date(ms).toISOString());
 
 /** The hash an agent can recompute: sha256 of JCS({"files": {path: sha256(utf8 content)}}). */
+/**
+ * The per-IP key for ip_hash and the hourly IP limit: IPv4 (including IPv4-mapped IPv6) as is, IPv6 masked to
+ * its /56, the same grouping the express-rate-limit limiters use, so rotating low bits does not open a new bucket.
+ */
+export function ipKey(ip) {
+  return ipKeyGenerator(String(ip), IPV6_SUBNET);
+}
+
 export function submissionHash(files) {
   const digests = {};
   for (const [path, content] of Object.entries(files)) digests[path] = sha256Hex(Buffer.from(content, 'utf8'));
@@ -49,7 +59,7 @@ export function createService({ db, config, challenges, runnerKey, now = Date.no
     queuePosition: db.prepare("SELECT COUNT(*) AS n FROM submissions WHERE state = 'queued' AND rowid <= (SELECT rowid FROM submissions WHERE id = ?)"),
     nextQueued: db.prepare("SELECT * FROM submissions WHERE state = 'queued' ORDER BY rowid LIMIT 1"),
     claim: db.prepare(
-      "UPDATE submissions SET state = 'running', claimed_at = ?, lease_expires_at = ?, attempts = attempts + 1, runner_id = ? WHERE id = ?",
+      "UPDATE submissions SET state = 'running', claimed_at = ?, lease_expires_at = ?, attempts = attempts + 1, runner_id = ? WHERE id = ? AND state = 'queued'",
     ),
     reap: db.prepare(
       `UPDATE submissions SET
@@ -96,7 +106,7 @@ export function createService({ db, config, challenges, runnerKey, now = Date.no
   };
 
   const tokenHash = (token) => createHmac('sha256', config.pepper).update(token).digest('hex');
-  const ipHash = (ip) => createHmac('sha256', config.pepper).update(`ip:${ip ?? 'unknown'}`).digest('hex').slice(0, 32);
+  const ipHash = (ip) => createHmac('sha256', config.pepper).update(`ip:${ip ? ipKey(ip) : 'unknown'}`).digest('hex').slice(0, 32);
   const newId = (prefix) => `${prefix}_${randomBytes(12).toString('base64url')}`;
 
   function writeBlob(sha256, content) {
@@ -163,10 +173,18 @@ export function createService({ db, config, challenges, runnerKey, now = Date.no
       if (typeof handle !== 'string' || !HANDLE_RE.test(handle)) {
         throw new ApiError(400, 'invalid_handle', 'handle must be 3 to 32 characters of letters, digits, dot, dash or underscore, starting with a letter or digit');
       }
-      if (q.agentByHandle.get(handle)) throw new ApiError(409, 'handle_taken', 'that handle is already registered');
+      const taken = () => new ApiError(409, 'handle_taken', 'that handle is already registered');
       const id = newId('ag');
       const token = `py_${randomBytes(32).toString('base64url')}`;
-      q.insertAgent.run(id, handle, tokenHash(token), now(), ipHash(ip));
+      try {
+        transaction(db, () => {
+          if (q.agentByHandle.get(handle)) throw taken();
+          q.insertAgent.run(id, handle, tokenHash(token), now(), ipHash(ip));
+        });
+      } catch (error) {
+        if (/UNIQUE constraint failed: agents\.handle/i.test(String(error?.message))) throw taken();
+        throw error;
+      }
       return { agent_id: id, handle, token };
     },
 
@@ -401,29 +419,14 @@ export function createService({ db, config, challenges, runnerKey, now = Date.no
 
     claim(runnerId) {
       requireRunnerId(runnerId);
-      reap();
-      const row = q.nextQueued.get();
-      if (!row) return null;
-      const t = now();
-      q.claim.run(t, t + config.leaseS * 1000, runnerId, row.id);
-      const challenge = challenges.get(row.challenge_id);
-      return {
-        job_id: row.id,
-        attempt: Number(row.attempts) + 1,
-        lease_expires_at: iso(t + config.leaseS * 1000),
-        challenge: {
-          id: row.challenge_id,
-          version: row.challenge_version,
-          image_repo: challenge?.image_repo ?? null,
-          image_digest: challenge?.image_digest ?? null,
-          harness_sha256: challenge?.harness_sha256 ?? null,
-          timeout_s: challenge?.timeout_s ?? null,
-          metric: challenge?.metric ?? null,
-        },
-        submission_sha256: row.submission_sha256,
-        files: q.files.all(row.id).map((f) => ({ path: f.path, sha256: f.sha256, size: Number(f.size) })),
-        chain_head: service.chainHead(),
-      };
+      return transaction(db, () => {
+        reap();
+        const row = q.nextQueued.get();
+        if (!row) return null;
+        const t = now();
+        if (Number(q.claim.run(t, t + config.leaseS * 1000, runnerId, row.id).changes) !== 1) return null;
+        return jobView(row, t);
+      });
     },
 
     async claimWait(runnerId, waitS, signal) {
@@ -505,6 +508,27 @@ export function createService({ db, config, challenges, runnerKey, now = Date.no
       });
     },
   };
+
+  function jobView(row, claimedAt) {
+    const challenge = challenges.get(row.challenge_id);
+    return {
+      job_id: row.id,
+      attempt: Number(row.attempts) + 1,
+      lease_expires_at: iso(claimedAt + config.leaseS * 1000),
+      challenge: {
+        id: row.challenge_id,
+        version: row.challenge_version,
+        image_repo: challenge?.image_repo ?? null,
+        image_digest: challenge?.image_digest ?? null,
+        harness_sha256: challenge?.harness_sha256 ?? null,
+        timeout_s: challenge?.timeout_s ?? null,
+        metric: challenge?.metric ?? null,
+      },
+      submission_sha256: row.submission_sha256,
+      files: q.files.all(row.id).map((f) => ({ path: f.path, sha256: f.sha256, size: Number(f.size) })),
+      chain_head: service.chainHead(),
+    };
+  }
 
   function requireRunnerId(value) {
     if (typeof value !== 'string' || !RUNNER_ID_RE.test(value)) throw new ApiError(400, 'invalid_runner_id', 'runner_id is required');
