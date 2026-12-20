@@ -506,6 +506,27 @@ test('CORS preflight, 404 JSON for unknown API routes, and SPA fallback when a c
   }
 });
 
+test('BASE_PATH redirect: /proofyard goes to /proofyard/ once and /proofyard/ never redirects', async () => {
+  for (const withClient of [false, true]) {
+    const s = await startServer({ basePath: '/proofyard', withClient });
+    try {
+      const bare = await fetch(`${s.origin}/proofyard`, { redirect: 'manual' });
+      assert.equal(bare.status, 301);
+      assert.equal(bare.headers.get('location'), '/proofyard/');
+      const slash = await fetch(`${s.origin}/proofyard/`, { redirect: 'manual', headers: { accept: 'text/html' } });
+      assert.notEqual(slash.status, 301, 'trailing-slash path must not redirect');
+      assert.equal(slash.headers.get('location'), null);
+      assert.equal(slash.status, withClient ? 200 : 404);
+      if (withClient) assert.match(await slash.text(), /<title>ui<\/title>/);
+      const followed = await fetch(`${s.origin}/proofyard`, { headers: { accept: 'text/html' } });
+      assert.equal(followed.redirected, true);
+      assert.equal(followed.status, withClient ? 200 : 404);
+    } finally {
+      await s.close();
+    }
+  }
+});
+
 test('database runs in WAL mode on disk', () => {
   const dir = mkdtempSync(join(tmpdir(), 'wal-'));
   try {

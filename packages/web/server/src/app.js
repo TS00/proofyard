@@ -245,7 +245,7 @@ export function createApp({ config, runnerKey, db = openDatabase(config.dbPath),
 
   router.use((req, _res, next) => next(new ApiError(404, 'not_found', `no route for ${req.method} ${req.path}`)));
 
-  if (config.basePath) app.get(config.basePath, (_req, res) => res.redirect(301, `${config.basePath}/`));
+  if (config.basePath) app.get(config.basePath, (req, res, next) => (req.path === config.basePath ? res.redirect(301, `${config.basePath}/`) : next()));
   app.use(config.basePath || '/', router);
   app.use((_req, res) => res.status(404).json({ error: { code: 'not_found', message: 'not found' } }));
 
