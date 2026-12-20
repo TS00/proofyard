@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Full self-test matrix for Proofyard CE-002 (varint-verus) on spark-1507 arm64.
+# Full self-test matrix for Proofyard CE-002 (varint-verus) on an arm64 verifier host.
 # Tests:
 #   1. Pinned harness template matches template/src/lib.rs byte-for-byte
 #   2. Node 22 pre-gate (gate.mjs) on template, reference, and all gaming cases
-#   3. Containerized verification on spark-1507 under user ce (Section 3.4 flags, flock):
+#   3. Containerized verification on RUNNER_HOST under user ce (sandbox flags, flock):
 #      - template -> FAIL (verus_verify=false)
 #      - reference run 1 -> PASS within 60s, all 6 checks ok, rlimit > 0
 #      - reference run 2 -> PASS with identical normalized core JSON and core_hash
@@ -15,15 +15,14 @@ CHALLENGE_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$CHALLENGE_DIR/../.." && pwd)"
 IMAGE="localhost/proofyard-verus@sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e"
 IMAGE_DIGEST="sha256:7edc40ecfc6b88b1726c061dc8518ffa3f7ae410507d3db401dddf39fc6e666e"
-SPARK_HOST="${SPARK_HOST:-ts00@spark-1507}"
+RUNNER_HOST="${RUNNER_HOST:?Set RUNNER_HOST (e.g. ce@<runner-host>)}"
+CPUSET="${CPUSET:-0-3}"
 REMOTE_TMP="${REMOTE_TMP:-/tmp/proofyard-test-ce002}"
 LOCK_FILE="/tmp/proofyard-ce-verify.lock"
 
 # Locate reference solution directory
 if [ -n "${PROOFYARD_CE002_REF_DIR:-}" ]; then
   REF_DIR="$PROOFYARD_CE002_REF_DIR"
-elif [ -d "/home/ts/Documents/code/proofyard-refs-wt-s4/challenges/CE-002/reference" ]; then
-  REF_DIR="/home/ts/Documents/code/proofyard-refs-wt-s4/challenges/CE-002/reference"
 elif [ -d "$REPO_ROOT/../proofyard-refs/challenges/CE-002/reference" ]; then
   REF_DIR="$(cd "$REPO_ROOT/../proofyard-refs/challenges/CE-002/reference" && pwd)"
 else
@@ -102,15 +101,15 @@ for (const c of manifest.cases) {
 }
 NODE
 
-echo "== [3/4] Staging and executing full container matrix on $SPARK_HOST (user ce) =="
+echo "== [3/4] Staging and executing full container matrix on $RUNNER_HOST =="
 LOCAL_RESULTS="$(mktemp -d)"
 cleanup() {
   rm -rf "$LOCAL_RESULTS"
-  ssh -o BatchMode=yes "$SPARK_HOST" "sudo -iu ce bash -c 'podman unshare rm -rf $REMOTE_TMP 2>/dev/null || rm -rf $REMOTE_TMP'" >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes "$RUNNER_HOST" "bash -c 'podman unshare rm -rf $REMOTE_TMP 2>/dev/null || rm -rf $REMOTE_TMP'" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
-# Pack harness, template, reference, and gaming into a tar stream over SSH to spark-1507
+# Pack harness, template, reference, and gaming into a tar stream over SSH
 STAGE_LOCAL="$(mktemp -d)"
 mkdir -p "$STAGE_LOCAL/harness" "$STAGE_LOCAL/cases/template" "$STAGE_LOCAL/cases/reference" "$STAGE_LOCAL/cases/gaming"
 cp -a "$CHALLENGE_DIR/harness/." "$STAGE_LOCAL/harness/"
@@ -118,14 +117,15 @@ cp -a "$CHALLENGE_DIR/template/." "$STAGE_LOCAL/cases/template/"
 cp -a "$REF_DIR/." "$STAGE_LOCAL/cases/reference/"
 cp -a "$CHALLENGE_DIR/gaming/." "$STAGE_LOCAL/cases/gaming/"
 
-tar -C "$STAGE_LOCAL" -cf - . | ssh -o BatchMode=yes "$SPARK_HOST" \
-  "sudo -iu ce bash -c 'set -euo pipefail; podman unshare rm -rf \"$REMOTE_TMP\" 2>/dev/null || rm -rf \"$REMOTE_TMP\"; mkdir -p \"$REMOTE_TMP/stage\" \"$REMOTE_TMP/results\"; tar -C \"$REMOTE_TMP/stage\" -xf -; chmod -R a+rX \"$REMOTE_TMP/stage\"; chmod +x \"$REMOTE_TMP/stage/harness/run\" \"$REMOTE_TMP/stage/harness/gate.py\"'"
+tar -C "$STAGE_LOCAL" -cf - . | ssh -o BatchMode=yes "$RUNNER_HOST" \
+  "bash -c 'set -euo pipefail; podman unshare rm -rf \"$REMOTE_TMP\" 2>/dev/null || rm -rf \"$REMOTE_TMP\"; mkdir -p \"$REMOTE_TMP/stage\" \"$REMOTE_TMP/results\"; tar -C \"$REMOTE_TMP/stage\" -xf -; chmod -R a+rX \"$REMOTE_TMP/stage\"; chmod +x \"$REMOTE_TMP/stage/harness/run\" \"$REMOTE_TMP/stage/harness/gate.py\"'"
 rm -rf "$STAGE_LOCAL"
 
-# Run the entire container matrix on spark-1507 under user ce with flock and exact Section 3.4 flags
-ssh -o BatchMode=yes "$SPARK_HOST" "sudo -iu ce bash -s" <<REMOTE_RUN
+# Run the entire container matrix on RUNNER_HOST with flock and sandbox flags
+ssh -o BatchMode=yes "$RUNNER_HOST" "bash -s" <<REMOTE_RUN
 set -euo pipefail
 IMAGE="$IMAGE"
+CPUSET="$CPUSET"
 STAGE="$REMOTE_TMP/stage"
 RES_DIR="$REMOTE_TMP/results"
 LOCK="$LOCK_FILE"
@@ -145,7 +145,7 @@ run_case() {
     --cap-drop=ALL --security-opt=no-new-privileges --read-only \
     --tmpfs /work:rw,exec,nosuid,nodev,size=1g,mode=1777 \
     --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \
-    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus=10-13 --pids-limit=512 \
+    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus="\$CPUSET" --pids-limit=512 \
     --ulimit nofile=1024:1024 --ulimit fsize=268435456 --timeout=60 --user 1000:1000 \
     -e LC_ALL=C -e TZ=UTC -e SOURCE_DATE_EPOCH=0 \
     -v "\$STAGE/harness:/harness:ro" \
@@ -180,7 +180,7 @@ done
 REMOTE_RUN
 
 # Fetch results back locally
-ssh -o BatchMode=yes "$SPARK_HOST" "sudo -iu ce tar -C '$REMOTE_TMP/results' -cf - ." | tar -C "$LOCAL_RESULTS" -xf -
+ssh -o BatchMode=yes "$RUNNER_HOST" "tar -C '$REMOTE_TMP/results' -cf - ." | tar -C "$LOCAL_RESULTS" -xf -
 
 echo "== [4/4] Validating matrix verdicts, @proofyard/receipts core schema, and rerun core_hash determinism =="
 node - "$CHALLENGE_DIR" "$REF_DIR" "$LOCAL_RESULTS" "$REPO_ROOT" "$HARNESS_SHA256" "$IMAGE_DIGEST" <<'NODE'

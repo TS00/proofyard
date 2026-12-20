@@ -131,7 +131,7 @@ export function parseNativeResult(doc, expectedNonce) {
 /**
  * Classifies one container run: {kind: 'ran'} when the harness exited normally (0 or 1), else
  * 'budget' (wall cap, OOM kill), 'runner' (harness crash), 'infra' (podman or image broken; no receipt)
- * or 'aborted' (runner shutdown; no receipt). Exit codes measured on spark-1507 with podman 4.9:
+ * or 'aborted' (runner shutdown; no receipt). Exit codes measured with podman 4.9:
  * --timeout gives 255, an OOM kill 137, pids exhaustion inside the harness 254.
  */
 export function classifyRun(run, { label, timeoutS }) {

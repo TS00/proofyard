@@ -8,15 +8,17 @@ import { makeTree, MockDriver } from './helpers.js';
 
 const GOOD_POSTURE = [
   'uid=1000', 'gid=1000', 'gpu_devices=0', 'netifs=lo,', 'capeff=0000000000000000', 'nonewprivs=1',
-  'mem_max=6442450944', 'swap_max=0', 'pids_max=512', 'cpu_max=400000 100000', 'cpuset=10-13', 'nofile=1024',
+  'mem_max=6442450944', 'swap_max=0', 'pids_max=512', 'cpu_max=400000 100000', 'cpuset=0-3', 'nofile=1024',
   'rw_ok=/work', 'rw_ok=/tmp', 'rw_ok=/out', 'net_probe=bash',
   'env_keys=CARGO_NET_OFFLINE,HOME,HOSTNAME,LC_ALL,PATH,SOURCE_DATE_EPOCH,TERM,TZ,container,',
 ].join('\n');
 
-const failed = (text) => assessPosture(text).filter((r) => !r.ok).map((r) => r.id);
+const failed = (text, opts) => assessPosture(text, opts).filter((r) => !r.ok).map((r) => r.id);
 
 test('the hardened posture passes every check', () => {
   assert.deepEqual(failed(GOOD_POSTURE), []);
+  assert.deepEqual(failed(GOOD_POSTURE.replace('cpuset=0-3', 'cpuset=10-13'), { cpusetCpus: '10-13' }), []);
+  assert.deepEqual(failed(GOOD_POSTURE, { cpusetCpus: '10-13' }), ['cpuset']);
 });
 
 test('each posture regression is caught', () => {
@@ -31,7 +33,7 @@ test('each posture regression is caught', () => {
     ['swap_max=0', 'swap_max=max', 'no_swap'],
     ['pids_max=512', 'pids_max=max', 'pids_cap'],
     ['cpu_max=400000 100000', 'cpu_max=max 100000', 'cpu_cap'],
-    ['cpuset=10-13', 'cpuset=0-19', 'cpuset'],
+    ['cpuset=0-3', 'cpuset=0-19', 'cpuset'],
     ['nofile=1024', 'nofile=1048576', 'nofile'],
     ['rw_ok=/work', 'writable=/harness\nrw_ok=/work', 'readonly_fs'],
     ['rw_ok=/tmp', '', 'scratch_writable'],
@@ -84,6 +86,15 @@ test('a single-challenge selftest that is all green reports ok without overwriti
   const s = await runSelftest({ config: { state_dir: t.stateDir }, challenges, driver: probeDriver(), arch: 'aarch64', only: 'CE-001' });
   assert.equal(s.ok, true, JSON.stringify(s.results.filter((r) => !r.ok)));
   await assert.rejects(readFile(join(t.stateDir, 'selftest.json')), { code: 'ENOENT' });
+});
+
+test('selftest passes configured cpuset_cpus to podman and posture checks', async () => {
+  const t = await makeTree();
+  const challenges = await loadChallenges(t);
+  const driver = probeDriver({ posture: GOOD_POSTURE.replace('cpuset=0-3', 'cpuset=4-7') });
+  const s = await runSelftest({ config: { state_dir: t.stateDir, cpuset_cpus: '4-7' }, challenges, driver, arch: 'aarch64', only: 'CE-001', quick: true });
+  assert.equal(s.ok, true, JSON.stringify(s.results.filter((r) => !r.ok)));
+  assert.ok(driver.calls.length > 0 && driver.calls.every((c) => c.argv.includes('--cpuset-cpus=4-7')));
 });
 
 test('a leaky sandbox fails the selftest', async () => {

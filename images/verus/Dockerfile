@@ -1,8 +1,8 @@
 # proofyard-verus: Verus 0.2026.12.13.c2ee748 (arm64-linux release) with its bundled Z3
 # and the Rust toolchain it was built against (1.100.1). arm64 only.
 # Build context must contain the Verus release zip.
-# Build on spark-1507 as `ce`:
-#   nice -n 19 taskset -c 10-14 podman build --cpuset-cpus=10-14 --memory=12g -t proofyard-verus:0.1.0 .
+# Build on a linux/arm64 verifier host as `ce`:
+#   nice -n 19 taskset -c 0-3 podman build --cpuset-cpus=0-3 --memory=6g -t localhost/proofyard-verus:0.1.0 .
 FROM docker.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 
 ARG RUSTUP_VERSION=1.29.4

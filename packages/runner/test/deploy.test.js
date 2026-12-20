@@ -8,6 +8,7 @@ import { tmp } from './helpers.js';
 
 const DEPLOY = join(REPO_ROOT, 'deploy', 'runner');
 const PUSH = join(DEPLOY, 'push.sh');
+const BOOTSTRAP = join(DEPLOY, 'bootstrap-ubuntu-arm64.sh');
 
 function directives(text) {
   const out = {};
@@ -18,11 +19,11 @@ function directives(text) {
   return out;
 }
 
-test('the user unit carries the plan limits and runs the runner from the current release', async () => {
+test('the user unit carries the dedicated 4-vCPU/8GB limits and runs the runner from the current release', async () => {
   const d = directives(await readFile(join(DEPLOY, 'proofyard-runner.service'), 'utf8'));
-  assert.deepEqual(d.MemoryMax, ['8G']);
+  assert.deepEqual(d.MemoryMax, ['7G']);
   assert.deepEqual(d.CPUQuota, ['400%']);
-  assert.deepEqual(d.AllowedCPUs, ['10-14']);
+  assert.deepEqual(d.AllowedCPUs, ['0-3']);
   assert.deepEqual(d.IOWeight, ['20']);
   assert.deepEqual(d.Nice, ['10']);
   assert.deepEqual(d.MemorySwapMax, ['0']);
@@ -34,6 +35,38 @@ test('the user unit carries the plan limits and runs the runner from the current
   assert.equal(d.NoNewPrivileges, undefined, 'rootless podman needs setuid newuidmap');
   assert.equal(d.User, undefined, 'a user unit never sets User=');
   assert.ok(!Object.keys(d).some((k) => /^(DeviceAllow|EnvironmentFile|LoadCredential|SetCredential)$/.test(k)), 'no devices or secrets via the unit');
+});
+
+test('runner.json.example uses portable 4-vCPU/8GB defaults and derives runner_id from hostname', async () => {
+  const ex = JSON.parse(await readFile(join(DEPLOY, 'runner.json.example'), 'utf8'));
+  assert.equal(ex.runner_id, undefined, 'runner_id should default to <hostname>/<user>');
+  assert.equal(ex.cpuset_cpus, '0-3');
+  assert.equal(ex.guard.min_mem_available_gib, 4);
+  assert.equal(ex.guard.max_psi_some_avg10, 10);
+});
+
+test('bootstrap-ubuntu-arm64.sh parses, is shellcheck-clean, and configures ufw, delegation, linger, and ssh keys', async () => {
+  execFileSync('bash', ['-n', BOOTSTRAP]);
+  const sc = spawnSync('shellcheck', ['-x', BOOTSTRAP], { encoding: 'utf8' });
+  if (sc.error?.code !== 'ENOENT') assert.equal(sc.status, 0, sc.stdout);
+  const help = spawnSync('bash', [BOOTSTRAP, '--help'], { encoding: 'utf8' });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /usage:/);
+  const text = await readFile(BOOTSTRAP, 'utf8');
+  for (const pkg of ['podman', 'crun', 'uidmap', 'slirp4netns', 'fuse-overlayfs', 'passt', 'catatonit', 'ufw', 'curl', 'jq', 'git', 'ca-certificates']) {
+    assert.match(text, new RegExp(`\\b${pkg}\\b`), `installs ${pkg}`);
+  }
+  assert.match(text, /ufw default deny incoming/);
+  assert.match(text, /OpenSSH/);
+  assert.match(text, /ufw --force enable/);
+  assert.match(text, /Delegate=cpuset cpu io memory pids/);
+  assert.match(text, /AllowedCPUs=\$\{ALLOWED_CPUS\}/);
+  assert.match(text, /MemoryMax=\$\{MEMORY_MAX\}/);
+  assert.match(text, /CPUQuota=\$\{CPU_QUOTA\}/);
+  assert.match(text, /IOWeight=\$\{IO_WEIGHT\}/);
+  assert.match(text, /loginctl enable-linger/);
+  assert.match(text, /authorized_keys/);
+  assert.ok(!/spark-1507/i.test(text), 'no host-specific references');
 });
 
 test('push.sh parses, is shellcheck-clean and never copies the private key off the target', async () => {
@@ -52,16 +85,16 @@ test('push.sh parses, is shellcheck-clean and never copies the private key off t
 });
 
 test('push.sh DRY_RUN touches nothing and shows the plan', () => {
-  const r = spawnSync('bash', [PUSH, 'ce@spark-1507'], { env: { ...process.env, DRY_RUN: '1', PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
+  const r = spawnSync('bash', [PUSH, 'ce@runner-arm64'], { env: { ...process.env, DRY_RUN: '1', PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /target {7}ce@spark-1507/);
+  assert.match(r.stdout, /target {7}ce@runner-arm64/);
   assert.match(r.stdout, /node {9}v22\./);
   assert.match(r.stdout, /--- remote script ---/);
   assert.equal(spawnSync('bash', [PUSH], { encoding: 'utf8' }).status, 2);
 });
 
 async function remoteScript() {
-  const r = spawnSync('bash', [PUSH, 'ce@spark-1507'], { env: { ...process.env, DRY_RUN: '1' }, encoding: 'utf8' });
+  const r = spawnSync('bash', [PUSH, 'ce@runner-arm64'], { env: { ...process.env, DRY_RUN: '1' }, encoding: 'utf8' });
   return r.stdout.split('--- remote script ---\n')[1];
 }
 

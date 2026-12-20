@@ -1,7 +1,7 @@
 // Rootless podman launcher. buildPodmanArgs() is the single place the sandbox flags are defined
-// (plan section 3.4, plus mode=1777 on /work, which uid 1000 needs to write there; verified on
-// spark-1507 by S2). There is never a --device, --gpus, CDI spec, secret, or extra env or mount:
-// the runner's HMAC secret and signing key stay in this process and are not in the child environment.
+// (plan section 3.4, plus mode=1777 on /work, which uid 1000 needs to write there). There is never
+// a --device, --gpus, CDI spec, secret, or extra env or mount: the runner's HMAC secret and
+// signing key stay in this process and are not in the child environment.
 
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 export const SANDBOX = Object.freeze({
   memory: '6g',
   cpus: '4',
-  cpusetCpus: '10-13',
+  cpusetCpus: '0-3',
   pidsLimit: '512',
   user: '1000:1000',
   workTmpfs: '/work:rw,exec,nosuid,nodev,size=1g,mode=1777',
@@ -22,6 +22,40 @@ const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 const HOST_PATH_RE = /^\/[A-Za-z0-9._/-]{1,255}$/;
 const NONCE_RE = /^[0-9a-f]{32}$/;
 const NAME_RE = /^proofyard-[a-z0-9-]{8,80}$/;
+const CPUSET_RE = /^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*$/;
+
+/** Validates and canonicalizes a Linux cpuset list (e.g. "0-3", "0,1,2,3" -> "0-3"). */
+export function normalizeCpuset(spec) {
+  if (typeof spec !== 'string' || spec.length === 0 || spec.length > 64 || !CPUSET_RE.test(spec)) {
+    throw new Error(`bad cpuset_cpus: ${spec}`);
+  }
+  const cpus = new Set();
+  for (const part of spec.split(',')) {
+    const [aStr, bStr] = part.split('-');
+    const a = Number(aStr);
+    const b = bStr === undefined ? a : Number(bStr);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a > b || b > 4095) {
+      throw new Error(`bad cpuset_cpus: ${spec}`);
+    }
+    for (let i = a; i <= b; i++) {
+      cpus.add(i);
+      if (cpus.size > 256) throw new Error(`bad cpuset_cpus: ${spec}`);
+    }
+  }
+  const sorted = [...cpus].sort((x, y) => x - y);
+  const ranges = [];
+  let start = sorted[0];
+  let end = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i] === end + 1) end = sorted[i];
+    else {
+      ranges.push(start === end ? `${start}` : `${start}-${end}`);
+      start = end = sorted[i];
+    }
+  }
+  ranges.push(start === end ? `${start}` : `${start}-${end}`);
+  return ranges.join(',');
+}
 
 /** Absolute, at least three segments deep, no `..`: refuses to chown or delete anything shallow. */
 export function safeJobPath(p) {
@@ -44,8 +78,9 @@ export function newContainerName(prefix = 'job') {
  * @param {string[]} o.command  container command, e.g. harnessCommand('verify')
  * @param {string} o.name       unique container name (fresh per run) so it can be force-removed
  * @param {string} [o.nonce]    native phase only: passed as PROOFYARD_NONCE and echoed in native-result.json
+ * @param {string} [o.cpusetCpus] Linux cpuset list (default SANDBOX.cpusetCpus, e.g. '0-3')
  */
-export function buildPodmanArgs({ image, digest, timeoutS, harnessDir, subDir, outDir, command, name, nonce }) {
+export function buildPodmanArgs({ image, digest, timeoutS, harnessDir, subDir, outDir, command, name, nonce, cpusetCpus = SANDBOX.cpusetCpus }) {
   if (!IMAGE_RE.test(image) || image.includes('@') || /:[^/]*$/.test(image.split('/').pop())) {
     throw new Error(`image must be a repository name without tag or digest: ${image}`);
   }
@@ -58,6 +93,7 @@ export function buildPodmanArgs({ image, digest, timeoutS, harnessDir, subDir, o
   if (nonce !== undefined && !NONCE_RE.test(nonce)) throw new Error('nonce must be 32 lowercase hex characters');
   if (!NAME_RE.test(name)) throw new Error(`bad container name: ${name}`);
   if (!Array.isArray(command) || command.length === 0) throw new Error('command must be a non-empty array');
+  const cpuset = normalizeCpuset(cpusetCpus);
   return [
     'run',
     '--rm',
@@ -73,7 +109,7 @@ export function buildPodmanArgs({ image, digest, timeoutS, harnessDir, subDir, o
     `--memory=${SANDBOX.memory}`,
     `--memory-swap=${SANDBOX.memory}`,
     `--cpus=${SANDBOX.cpus}`,
-    `--cpuset-cpus=${SANDBOX.cpusetCpus}`,
+    `--cpuset-cpus=${cpuset}`,
     `--pids-limit=${SANDBOX.pidsLimit}`,
     '--ulimit',
     'nofile=1024:1024',

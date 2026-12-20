@@ -116,6 +116,7 @@ async function cmdCheck() {
   const out = {
     runner_id: config.runner_id,
     api_base: config.api_base,
+    cpuset_cpus: config.cpuset_cpus,
     key_id: key?.keyId ?? null,
     public_key_hex: key?.publicKeyHex ?? null,
     challenges: describe(challenges),

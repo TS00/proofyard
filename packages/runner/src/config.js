@@ -1,9 +1,9 @@
 // Runner configuration: runner.json plus PROOFYARD_* environment overrides, and the challenge pins.
 //
 // Challenge pins come from the deployed repo's challenges/CE-NNN-*/challenge.json, shallow-merged
-// over the same defaults the web server uses, and cross-checked against deploy/runner/images.json
-// (the digests S2 built on spark-1507). The server's claim only names a challenge; the image,
-// digest, harness and caps always come from these local files, so a compromised server cannot pick them.
+// over the same defaults the web server uses, and cross-checked against deploy/runner/images.json.
+// The server's claim only names a challenge; the image, digest, harness and caps always come from
+// these local files, so a compromised server cannot pick them.
 
 import { readFile, readdir, lstat, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -11,6 +11,7 @@ import { homedir, hostname, userInfo } from 'node:os';
 import { isAbsolute, join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GIB } from './host-guard.js';
+import { SANDBOX, normalizeCpuset } from './sandbox.js';
 import { CHALLENGE_ID_RE, VERSION_RE, SHA256_RE, DIGEST_RE } from './protocol.js';
 import { validateRelativePath } from './submission.js';
 import { harnessSha256 } from './harness-hash.js';
@@ -49,9 +50,10 @@ export const DEFAULTS = Object.freeze({
   images_file: 'deploy/runner/images.json',
   refs_dir: '~/proofyard-refs',
   podman: 'podman',
+  cpuset_cpus: SANDBOX.cpusetCpus,
   claim_wait_s: 25,
   heartbeat_interval_s: 30,
-  guard: { meminfo_path: '/proc/meminfo', psi_path: '/proc/pressure/memory', min_mem_available_gib: 24, max_psi_some_avg10: 10 },
+  guard: { meminfo_path: '/proc/meminfo', psi_path: '/proc/pressure/memory', min_mem_available_gib: 4, max_psi_some_avg10: 10 },
 });
 
 const ENV_MAP = {
@@ -64,6 +66,7 @@ const ENV_MAP = {
   PROOFYARD_IMAGES_FILE: 'images_file',
   PROOFYARD_REFS_DIR: 'refs_dir',
   PROOFYARD_PODMAN: 'podman',
+  PROOFYARD_CPUSET_CPUS: 'cpuset_cpus',
 };
 const GUARD_ENV_MAP = {
   PROOFYARD_MEMINFO_PATH: 'meminfo_path',
@@ -89,6 +92,11 @@ export async function loadRunnerConfig({ env = process.env, file = env.PROOFYARD
   cfg.runner_id ??= `${hostname().split('.')[0]}/${userInfo().username}`;
   if (!RUNNER_ID_RE.test(cfg.runner_id)) throw new ConfigError('runner_id must match ^[A-Za-z0-9_./-]{1,64}$');
   for (const k of ['hmac_secret_file', 'signing_key_file', 'state_dir', 'challenges_dir', 'images_file', 'refs_dir']) cfg[k] = expandPath(cfg[k]);
+  try {
+    cfg.cpuset_cpus = normalizeCpuset(cfg.cpuset_cpus);
+  } catch (e) {
+    throw new ConfigError(e.message);
+  }
   cfg.claim_wait_s = num(cfg.claim_wait_s, 'claim_wait_s', { min: 1, max: 30, int: true });
   cfg.heartbeat_interval_s = num(cfg.heartbeat_interval_s, 'heartbeat_interval_s', { min: 5, max: 300 });
   cfg.guard = {

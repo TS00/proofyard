@@ -1,13 +1,18 @@
 #!/bin/bash
-# Builds proofyard-verus and proofyard-kani as the unprivileged `ce` user on spark-1507.
+# Builds proofyard-verus and proofyard-kani as the unprivileged runner user (e.g. `ce`) on linux/arm64.
 # Fetches and SHA-256-checks the pinned release artifacts into each build context first.
-# Launch detached, pinned to the efficiency cores, so an SSH drop does not kill the build:
-#   systemd-run --user --unit=proofyard-build --collect -p MemoryMax=12G -p MemorySwapMax=0 \
-#     -p AllowedCPUs=10-14 -p CPUQuota=500% -p Nice=19 -p IOWeight=20 "$PWD/images/build.sh"
-# The resulting digests must be recorded in images/DIGESTS.json; a rebuild yields new digests.
+# Optionally launch detached under the user systemd manager so an SSH drop does not kill the build:
+#   systemd-run --user --unit=proofyard-build --collect -p MemoryMax=7G -p MemorySwapMax=0 \
+#     -p AllowedCPUs=0-3 -p CPUQuota=400% -p Nice=19 -p IOWeight=20 "$PWD/images/build.sh"
+# Override resource flags via BUILD_CPUS (default 0-3), BUILD_MEMORY (default 6g), and
+# BUILD_PULL (default missing; FROM lines are pinned by sha256 digest).
+# The resulting digests must be recorded in deploy/runner/images.json and challenges/*/challenge.json.
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 LOG_DIR=${LOG_DIR:-$HOME/build/logs}
+BUILD_CPUS=${BUILD_CPUS:-0-3}
+BUILD_MEMORY=${BUILD_MEMORY:-6g}
+BUILD_PULL=${BUILD_PULL:-missing}
 mkdir -p "$LOG_DIR"
 
 fetch() {
@@ -25,7 +30,8 @@ fetch verus https://github.com/verus-lang/verus/releases/download/release/0.2026
 for name in verus kani; do
   log="$LOG_DIR/$name.log"
   start=$(date +%s)
-  ( cd "$name" && nice -n 19 taskset -c 10-14 podman build --pull=never --cpuset-cpus=10-14 --memory=12g \
+  ( cd "$name" && nice -n 19 taskset -c "$BUILD_CPUS" podman build --pull="$BUILD_PULL" \
+      --cpuset-cpus="$BUILD_CPUS" --memory="$BUILD_MEMORY" \
       -t "localhost/proofyard-$name:0.1.0" . ) > "$log" 2>&1
   rc=$?
   echo "EXIT=$rc SECONDS=$(( $(date +%s) - start ))" >> "$log"

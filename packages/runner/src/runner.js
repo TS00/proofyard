@@ -123,6 +123,7 @@ export class Runner {
         jobsDir: join(this.config.state_dir, 'jobs'),
         signal: this.signal,
         arch: this.arch,
+        cpusetCpus: this.config.cpuset_cpus,
         now: this.now,
       });
       if (result.kind === 'aborted') {

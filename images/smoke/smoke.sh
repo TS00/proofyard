@@ -1,10 +1,11 @@
 #!/bin/bash
-# Smoke checks for proofyard-kani and proofyard-verus with the Section 3.4 sandbox flags.
-# Run as `ce` on spark-1507:  bash images/smoke/smoke.sh <kani-ref> <verus-ref>
-# Refs are the digest-pinned references from images/DIGESTS.json.
+# Smoke checks for proofyard-kani and proofyard-verus with the sandbox flags.
+# Run as the unprivileged runner user (`ce`):  bash images/smoke/smoke.sh <kani-ref> <verus-ref>
+# Refs are the digest-pinned references from deploy/runner/images.json.
 set -u
 KANI_IMG=$1
 VERUS_IMG=$2
+CPUSET=${CPUSET:-0-3}
 HERE=$(cd "$(dirname "$0")" && pwd)
 JOB=$(mktemp -d "$HOME/smoke-job.XXXXXX")
 cp -r "$HERE/sub" "$JOB/sub"
@@ -12,14 +13,13 @@ mkdir -p "$JOB/out"
 chmod -R a+rX "$JOB/sub"
 podman unshare chown 1000:1000 "$JOB/out"
 
-qwen() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 http://127.0.0.1:8002/v1/models; }
-echo "pre: qwen4=$(qwen) MemAvailable=$(awk '/MemAvailable/{printf "%.1f GiB", $2/1048576}' /proc/meminfo)"
+echo "pre: MemAvailable=$(awk '/MemAvailable/{printf "%.1f GiB", $2/1048576}' /proc/meminfo)"
 
 sbx() {
   local cap=$1 img=$2; shift 2
   podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new-privileges \
     --read-only --tmpfs /work:rw,exec,nosuid,nodev,size=1g,mode=1777 --tmpfs /tmp:rw,nosuid,nodev,size=512m \
-    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus=10-13 --pids-limit=512 \
+    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus="$CPUSET" --pids-limit=512 \
     --ulimit nofile=1024:1024 --ulimit fsize=268435456 --timeout="$cap" --user 1000:1000 \
     -e LC_ALL=C -e TZ=UTC -e SOURCE_DATE_EPOCH=0 -e CARGO_NET_OFFLINE=true \
     -v "$JOB/sub:/submission:ro" -v "$JOB/out:/out:rw" "$img" bash -c "$*"
@@ -60,5 +60,5 @@ step versions 30 "$VERUS_IMG" 'verus --version; /opt/verus/z3 --version; rustc -
 step verus-pass 60 "$VERUS_IMG" 'cd /work && verus --rlimit 50 --output-json /submission/verus/ok.rs > ok.json 2>ok.err; rc=$?; echo "rc=$rc"; python3 -c "import json;d=json.load(open(\"ok.json\"));v=d[\"verification-results\"];print(\"success=\",v[\"success\"],\"verified=\",v[\"verified\"],\"errors=\",v[\"errors\"])"; head -c 400 ok.err'
 step verus-fail 60 "$VERUS_IMG" 'cd /work && verus --rlimit 50 --output-json /submission/verus/bad.rs > bad.json 2>bad.err; rc=$?; echo "rc=$rc (expect nonzero)"; python3 -c "import json;d=json.load(open(\"bad.json\"));v=d[\"verification-results\"];print(\"success=\",v[\"success\"],\"verified=\",v[\"verified\"],\"errors=\",v[\"errors\"])"; grep -m1 -E "error" bad.err'
 
-echo "post: qwen4=$(qwen) MemAvailable=$(awk '/MemAvailable/{printf "%.1f GiB", $2/1048576}' /proc/meminfo)"
+echo "post: MemAvailable=$(awk '/MemAvailable/{printf "%.1f GiB", $2/1048576}' /proc/meminfo)"
 podman unshare rm -rf "$JOB"

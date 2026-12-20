@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Installs the Proofyard verifier runner for the target user (ce on spark-1507) without root:
+# Installs the Proofyard verifier runner for the target unprivileged user (e.g. ce) without root:
 #
-#   bash deploy/runner/push.sh ce@spark-1507
+#   bash deploy/runner/push.sh ce@<runner-host>
 #
 #   1. Node 22 under ~/.local/opt (tarball pinned by SHA-256, verified here and on the target)
 #   2. HEAD of packages/runner, packages/receipts, challenges/ and deploy/runner as

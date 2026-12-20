@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile, chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { buildPodmanArgs, harnessCommand, sanitizedEnv, LogCapture, PodmanDriver, newContainerName, safeJobPath, SANDBOX } from '../src/sandbox.js';
+import { buildPodmanArgs, normalizeCpuset, harnessCommand, sanitizedEnv, LogCapture, PodmanDriver, newContainerName, safeJobPath, SANDBOX } from '../src/sandbox.js';
 import { tmp, KANI_DIGEST } from './helpers.js';
 
 const base = {
@@ -20,7 +20,7 @@ test('phase 1 argv is exactly the section 3.4 sandbox (with the S2 tmpfs modes) 
   assert.deepEqual(buildPodmanArgs(base), [
     'run', '--rm', '--pull=never', '--network=none', '--cap-drop=ALL', '--security-opt=no-new-privileges',
     '--read-only', '--tmpfs', '/work:rw,exec,nosuid,nodev,size=1g,mode=1777', '--tmpfs', '/tmp:rw,nosuid,nodev,size=512m,mode=1777',
-    '--memory=6g', '--memory-swap=6g', '--cpus=4', '--cpuset-cpus=10-13', '--pids-limit=512',
+    '--memory=6g', '--memory-swap=6g', '--cpus=4', '--cpuset-cpus=0-3', '--pids-limit=512',
     '--ulimit', 'nofile=1024:1024', '--ulimit', 'fsize=268435456', '--timeout=120', '--user', '1000:1000',
     '-e', 'LC_ALL=C', '-e', 'TZ=UTC', '-e', 'SOURCE_DATE_EPOCH=0', '-e', 'CARGO_NET_OFFLINE=true',
     '-v', `${base.harnessDir}:/harness:ro`,
@@ -30,6 +30,19 @@ test('phase 1 argv is exactly the section 3.4 sandbox (with the S2 tmpfs modes) 
     `localhost/proofyard-kani@${KANI_DIGEST}`,
     '/harness/run', 'verify',
   ]);
+});
+
+test('cpusetCpus is configurable, canonicalized, and strictly validated', () => {
+  assert.equal(normalizeCpuset('0-3'), '0-3');
+  assert.equal(normalizeCpuset('0,1,2,3'), '0-3');
+  assert.equal(normalizeCpuset('10-13'), '10-13');
+  assert.equal(normalizeCpuset('3,0,2'), '0,2-3');
+  assert.ok(buildPodmanArgs({ ...base, cpusetCpus: '10-13' }).includes('--cpuset-cpus=10-13'));
+  assert.ok(buildPodmanArgs({ ...base, cpusetCpus: '0,1,2,3' }).includes('--cpuset-cpus=0-3'));
+  for (const bad of ['', '3-1', '0-5000', '0-300', '0-3; id', 'all', '0,,1', '-1']) {
+    assert.throws(() => normalizeCpuset(bad), /cpuset_cpus/, bad);
+    assert.throws(() => buildPodmanArgs({ ...base, cpusetCpus: bad }), /cpuset_cpus/, bad);
+  }
 });
 
 test('the native phase adds only PROOFYARD_NONCE and runs /harness/run native', () => {

@@ -1,12 +1,13 @@
 #!/bin/bash
-# Confirms the memory, pids and timeout caps trigger under the Section 3.4 flags. Run as `ce`.
+# Confirms the memory, pids and timeout caps trigger under the sandbox flags. Run as `ce`.
 set -u
 IMG=$1
+CPUSET=${CPUSET:-0-3}
 run() {
   local cap=$1; shift
   podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new-privileges \
     --read-only --tmpfs /work:rw,exec,nosuid,nodev,size=1g,mode=1777 --tmpfs /tmp:rw,nosuid,nodev,size=512m \
-    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus=10-13 --pids-limit=512 \
+    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus="$CPUSET" --pids-limit=512 \
     --ulimit nofile=1024:1024 --ulimit fsize=268435456 --timeout="$cap" --user 1000:1000 "$IMG" bash -c "$*"
 }
 t0=$(date +%s.%N); run 60 'python3 -c "b=[]

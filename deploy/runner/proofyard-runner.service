@@ -1,9 +1,12 @@
-# Proofyard verifier runner: systemd user unit for ce on spark-1507 (Linger=yes).
+# Proofyard verifier runner: systemd user unit for the unprivileged runner user (Linger=yes).
 # Installed by deploy/runner/push.sh to ~/.config/systemd/user/proofyard-runner.service.
 #
-# The limits below need the delegation drop-in /etc/systemd/system/user@1001.service.d/delegate.conf
-# (Delegate=cpu cpuset io memory pids), verified by S2. Each job container is further capped by its
-# own podman flags (6 GiB, 4 CPUs on 10-13, 512 pids), which `proofyard-runner selftest` proves.
+# Sized for a dedicated 4-vCPU / 8 GB RAM ARM64 host (e.g. Hetzner CAX21). The limits below need
+# the cgroup v2 delegation drop-in /etc/systemd/system/user@<uid>.service.d/delegate.conf
+# (Delegate=cpuset cpu io memory pids), installed by deploy/runner/bootstrap-ubuntu-arm64.sh.
+# Each job container is further capped by its own podman flags (6 GiB, 4 CPUs, 512 pids), which
+# `proofyard-runner selftest` proves. On a host with different CPUs or RAM, override AllowedCPUs=
+# or MemoryMax= via ~/.config/systemd/user/proofyard-runner.service.d/override.conf.
 # NoNewPrivileges is deliberately absent: rootless podman needs the setuid newuidmap/newgidmap.
 
 [Unit]
@@ -28,10 +31,10 @@ KillMode=mixed
 KillSignal=SIGTERM
 TimeoutStopSec=60
 
-MemoryMax=8G
+MemoryMax=7G
 MemorySwapMax=0
 CPUQuota=400%
-AllowedCPUs=10-14
+AllowedCPUs=0-3
 IOWeight=20
 Nice=10
 TasksMax=1024

@@ -1,8 +1,8 @@
 # proofyard-kani: Kani 0.68.0 with its bundled CBMC/goto-cc, Rust 1.100.1 with
 # thumbv7em-none-eabihf, vendored proptest for offline builds, gcc with ASan/UBSan.
 # arm64 only. Build context must contain the Kani bundle and vendor-seed/.
-# Build on spark-1507 as `ce`:
-#   nice -n 19 taskset -c 10-14 podman build --cpuset-cpus=10-14 --memory=12g -t proofyard-kani:0.1.0 .
+# Build on a linux/arm64 verifier host as `ce`:
+#   nice -n 19 taskset -c 0-3 podman build --cpuset-cpus=0-3 --memory=6g -t localhost/proofyard-kani:0.1.0 .
 FROM docker.io/library/ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18
 
 ARG RUSTUP_VERSION=1.29.4

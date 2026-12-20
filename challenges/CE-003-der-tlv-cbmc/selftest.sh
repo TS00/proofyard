@@ -1,9 +1,9 @@
 #!/bin/bash
-# CE-003 self-test matrix. Run on the arm64 verifier host (spark-1507) as the unprivileged `ce` user.
+# CE-003 self-test matrix. Run on the arm64 verifier host as the unprivileged `ce` user.
 #
-#   bash selftest.sh --ref /path/to/private/reference/der.c [--work /tmp/proofyard-test-ce003] [--keep]
+#   bash selftest.sh --ref /path/to/private/reference/der.c [--work /tmp/proofyard-test-ce003] [--cpuset 0-3] [--keep]
 #
-# Every container uses the Section 3.4 sandbox flags and is wrapped in flock so concurrent
+# Every container uses the sandbox flags and is wrapped in flock so concurrent
 # verification jobs on the host never overlap. Exit 0 only if every row passes.
 set -u
 
@@ -12,6 +12,7 @@ IMAGE="localhost/proofyard-kani@${IMAGE_DIGEST}"
 LOCK=/tmp/proofyard-ce-verify.lock
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK=/tmp/proofyard-test-ce003
+CPUSET=${CPUSET:-0-3}
 REF=""
 KEEP=0
 
@@ -19,8 +20,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF=$2; shift 2 ;;
     --work) WORK=$2; shift 2 ;;
+    --cpuset) CPUSET=$2; shift 2 ;;
     --keep) KEEP=1; shift ;;
-    *) echo "usage: selftest.sh --ref <reference der.c> [--work dir] [--keep]" >&2; exit 2 ;;
+    *) echo "usage: selftest.sh --ref <reference der.c> [--work dir] [--cpuset 0-3] [--keep]" >&2; exit 2 ;;
   esac
 done
 [ -f "$REF" ] || { echo "reference der.c not found: $REF" >&2; exit 2; }
@@ -42,7 +44,7 @@ pod() {
   t0=$(date +%s%N)
   flock "$LOCK" podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new-privileges \
     --read-only --tmpfs /work:rw,exec,nosuid,nodev,size=1g,mode=1777 --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777 \
-    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus=10-13 --pids-limit=512 \
+    --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus="$CPUSET" --pids-limit=512 \
     --ulimit nofile=1024:1024 --ulimit fsize=268435456 --timeout=30 --user 1000:1000 \
     -e LC_ALL=C -e TZ=UTC -e SOURCE_DATE_EPOCH=0 -e "PROOFYARD_NONCE=${NONCE:-}" \
     -v "$H:/harness:ro" -v "$j/sub:/submission:ro" -v "$j/out:/out:rw" \

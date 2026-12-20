@@ -1,6 +1,6 @@
 # @proofyard/runner
 
-The sandboxed verifier runner. It runs as user `ce` on spark-1507 and drives this loop:
+The sandboxed verifier runner. It runs as an unprivileged user (e.g. `ce`) on a dedicated Linux ARM64 host (such as a 4-vCPU / 8 GB RAM Ubuntu 24.04 VM) and drives this loop:
 
 1. Long-poll the web server for a job.
 2. Fetch each submitted file by SHA-256.
@@ -18,7 +18,7 @@ proofyard-runner pubkey                      print the signing public key hex an
 proofyard-runner harness-hash <dir>          print harness_sha256 of a harness/ tree
 ```
 
-Deploy with `bash deploy/runner/push.sh ce@spark-1507` (see the header of that script).
+Bootstrap a fresh Ubuntu 24.04 ARM64 VM as root with `sudo bash deploy/runner/bootstrap-ubuntu-arm64.sh`, build the verifier images as `ce` (`bash images/build.sh`), then deploy with `bash deploy/runner/push.sh ce@<runner-host>` (see the header of each script).
 
 ## Harness contract (S3 to S5)
 
@@ -86,7 +86,7 @@ Every container is started with exactly these flags (`src/sandbox.js`, asserted 
 ```
 podman run --rm --pull=never --network=none --cap-drop=ALL --security-opt=no-new-privileges --read-only
   --tmpfs /work:rw,exec,nosuid,nodev,size=1g,mode=1777 --tmpfs /tmp:rw,nosuid,nodev,size=512m,mode=1777
-  --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus=10-13 --pids-limit=512
+  --memory=6g --memory-swap=6g --cpus=4 --cpuset-cpus=0-3 --pids-limit=512
   --ulimit nofile=1024:1024 --ulimit fsize=268435456 --timeout=<timeout_s> --user 1000:1000
   -e LC_ALL=C -e TZ=UTC -e SOURCE_DATE_EPOCH=0 -e CARGO_NET_OFFLINE=true [-e PROOFYARD_NONCE=<hex>]
   -v <harness>:/harness:ro -v <job>/sub:/submission:ro -v <job>/out-<phase>:/out:rw
@@ -143,7 +143,7 @@ Requests use https only (http is allowed for loopback or with `PROOFYARD_ALLOW_H
 ## Host guard
 
 Before each claim the runner reads `/proc/meminfo` and `/proc/pressure/memory`. It backs off exponentially, from 15 s up to 5 min, when either of these holds:
-- `MemAvailable` is below 24 GiB;
+- `MemAvailable` is below 4 GiB (configurable via `guard.min_mem_available_gib` / `PROOFYARD_MIN_MEM_AVAILABLE_GIB`);
 - memory PSI `some avg10` is 10 or more.
 
 It also backs off when either file is unreadable.
@@ -162,7 +162,8 @@ The config file is `PROOFYARD_CONFIG` (`~/.config/proofyard/runner.json`, see `d
 | `PROOFYARD_CHALLENGES_DIR`, `PROOFYARD_IMAGES_FILE` | `challenges/` and `deploy/runner/images.json` in the release |
 | `PROOFYARD_REFS_DIR` | `~/proofyard-refs` |
 | `PROOFYARD_PODMAN` | `podman` |
-| `PROOFYARD_MIN_MEM_AVAILABLE_GIB`, `PROOFYARD_MAX_PSI_SOME_AVG10` | `24`, `10` |
+| `PROOFYARD_CPUSET_CPUS` | `0-3` (Linux cpuset list; also `cpuset_cpus` in `runner.json`) |
+| `PROOFYARD_MIN_MEM_AVAILABLE_GIB`, `PROOFYARD_MAX_PSI_SOME_AVG10` | `4`, `10` |
 | `PROOFYARD_MEMINFO_PATH`, `PROOFYARD_PSI_PATH` | `/proc/meminfo`, `/proc/pressure/memory` |
 | `PROOFYARD_LOG_LEVEL` | `info` (JSON lines on stderr) |
 
@@ -173,7 +174,7 @@ The config file is `PROOFYARD_CONFIG` (`~/.config/proofyard/runner.json`, see `d
 - **Posture, per image.**
   - Identity and privileges: uid and gid 1000, CapEff 0 and NoNewPrivs 1.
   - Devices and network: no `/dev/nvidia*` or `/dev/dri`, only `lo`, and outbound TCP blocked.
-  - Limits: cgroup memory 6 GiB, swap 0, 512 pids, `cpu.max 400000 100000`, cpuset `10-13`, nofile 1024.
+  - Limits: cgroup memory 6 GiB, swap 0, 512 pids, `cpu.max 400000 100000`, cpuset matching `cpuset_cpus` (default `0-3`), nofile 1024.
   - Filesystem: read-only root and mounts, with writable `/work`, `/tmp` and `/out`.
   - Environment: no secret-looking variables.
 - **Caps.** The memory, pids, wall-time and file-size limits actually trigger.

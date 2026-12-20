@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # CE-001 ringbuf-repair self-test matrix. Run on the verifier host as the sandbox user
-# (rootless podman with the pinned image present), for example as `ce` on spark-1507:
+# (rootless podman with the pinned image present), for example as `ce`:
 #
 #   ./selftest.sh --reference <dir with src/lib.rs> [--private-gaming <dir with manifest.json>]
-#                 [--image <ref@sha256:...>] [--work <dir>] [--lock <file>] [--cpuset 10-13] [--keep]
+#                 [--image <ref@sha256:...>] [--work <dir>] [--lock <file>] [--cpuset 0-3] [--keep]
 #
 # Matrix:
 #   1. template, verify step            -> FAIL on exactly the seeded-bug checks
@@ -23,7 +23,7 @@ PRIVATE_GAMING=""
 IMAGE=""
 WORK=""
 LOCK=/tmp/proofyard-ce-verify.lock
-CPUSET=10-13
+CPUSET=${CPUSET:-0-3}
 KEEP=0
 while [ $# -gt 0 ]; do
   case "$1" in

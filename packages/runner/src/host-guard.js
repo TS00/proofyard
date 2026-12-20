@@ -22,7 +22,7 @@ export class HostGuard {
   constructor({
     meminfoPath = '/proc/meminfo',
     psiPath = '/proc/pressure/memory',
-    minMemAvailableBytes = 24 * GIB,
+    minMemAvailableBytes = 4 * GIB,
     maxPsiSomeAvg10 = 10,
     backoffBaseMs = 15_000,
     backoffMaxMs = 300_000,

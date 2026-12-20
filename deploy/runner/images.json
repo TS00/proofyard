@@ -1,5 +1,5 @@
 {
-  "note": "Local manifest digests in ce's rootless storage on spark-1507, built by S2 on 2026-12-19. Always run with --pull=never. A rebuild changes the digest; update this file and every challenge.json together.",
+  "note": "Pinned local manifest digests in the runner user's rootless podman storage (linux/arm64). Always run with --pull=never. A rebuild changes the digest; update this file and every challenge.json together.",
   "images": {
     "localhost/proofyard-kani": {
       "digest": "sha256:1f6e386ea2d06a8061cced829a7929fc1ca2980adc3cd079aae5b98abb666c8f",

@@ -33,7 +33,7 @@ async function removeJobDir(driver, dir) {
  * container, against the submission already written to `subDir`. Returns {kind: 'merged', merged},
  * {kind: 'aborted'} on shutdown, or {kind: 'error', ...} for infrastructure failures that yield no receipt.
  */
-export async function runPhases({ challenge, subDir, jobDir, driver, capture, signal, elapsedMs }) {
+export async function runPhases({ challenge, subDir, jobDir, driver, capture, signal, elapsedMs, cpusetCpus }) {
   const runPhase = async (phase, timeoutS, nonce) => {
     const outDir = join(jobDir, `out-${phase}`);
     await mkdir(outDir);
@@ -49,6 +49,7 @@ export async function runPhases({ challenge, subDir, jobDir, driver, capture, si
       command: harnessCommand(phase),
       name,
       nonce,
+      cpusetCpus,
     });
     const run = await driver.run(argv, { name, timeoutS, signal });
     capture.push(`== ${phase} exit=${run.exitCode ?? 'none'}${run.signal ? ` signal=${run.signal}` : ''} ==\n`);
@@ -106,7 +107,7 @@ export async function runPhases({ challenge, subDir, jobDir, driver, capture, si
  * @param {object} o.driver      PodmanDriver-compatible
  * @param {string} o.jobsDir     absolute dir for per-job dirs
  */
-export async function executeJob({ job, challenges, fetchFile, driver, jobsDir, signal, arch, now = () => Date.now() }) {
+export async function executeJob({ job, challenges, fetchFile, driver, jobsDir, signal, arch, cpusetCpus, now = () => Date.now() }) {
   const startedMs = now();
   const started_at = new Date(startedMs).toISOString();
   const elapsedMs = () => Math.max(0, Math.round(now() - startedMs));
@@ -157,7 +158,7 @@ export async function executeJob({ job, challenges, fetchFile, driver, jobsDir, 
     await chmod(subDir, 0o755);
     await writeSubmission(subDir, files);
 
-    const outcome = await runPhases({ challenge, subDir, jobDir, driver, capture, signal, elapsedMs });
+    const outcome = await runPhases({ challenge, subDir, jobDir, driver, capture, signal, elapsedMs, cpusetCpus });
     if (outcome.kind !== 'merged') return outcome;
     const core = buildCore({ challenge, harnessSha256: harness, submissionSha256: job.submission_sha256, merged: outcome.merged, arch });
     return { kind: 'result', core, log: finalizeLog(capture.toBuffer()), started_at, wall_ms: elapsedMs() };

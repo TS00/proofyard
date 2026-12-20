@@ -2,7 +2,7 @@
 // this host, with the exact flags jobs use. Results go to <state>/selftest.json for the heartbeat.
 //
 //   posture      per image: uid 1000, no /dev/nvidia* or /dev/dri, only lo, outbound TCP blocked,
-//                CapEff 0, NoNewPrivs 1, cgroup memory 6 GiB / swap 0 / 512 pids / 4 CPUs on 10-13,
+//                CapEff 0, NoNewPrivs 1, cgroup memory 6 GiB / swap 0 / 512 pids / 4 CPUs on configured cpuset,
 //                nofile 1024, /harness /submission /etc /opt / not writable, /work /tmp /out writable,
 //                no secret-looking environment variables
 //   caps         the memory, pids, wall-time and file-size caps actually trigger
@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { computeCoreHash, sha256Hex } from '@proofyard/receipts';
-import { buildPodmanArgs, newContainerName, LogCapture } from './sandbox.js';
+import { SANDBOX, buildPodmanArgs, newContainerName, normalizeCpuset, LogCapture } from './sandbox.js';
 import { executeJob, runPhases } from './job.js';
 import { submissionHash } from './protocol.js';
 import { buildCore } from './verdict.js';
@@ -96,9 +96,10 @@ export function parsePosture(text) {
 const SECRETISH = /SECRET|TOKEN|PASSW|HMAC|PRIVATE|CREDENTIAL|API_?KEY|^PROOFYARD_(?!NONCE$)/i;
 
 /** Returns [{id, ok, detail}] for one posture probe's output. */
-export function assessPosture(text) {
+export function assessPosture(text, { cpusetCpus = SANDBOX.cpusetCpus } = {}) {
   const { kv, writable, rwOk, netOpen } = parsePosture(text);
   const envKeys = (kv.env_keys ?? '').split(',').filter(Boolean);
+  const expectedCpuset = normalizeCpuset(cpusetCpus);
   const want = (id, ok, detail) => ({ id, ok: Boolean(ok), detail });
   return [
     want('user', kv.uid === '1000' && kv.gid === '1000', `uid=${kv.uid} gid=${kv.gid}`),
@@ -111,7 +112,7 @@ export function assessPosture(text) {
     want('no_swap', kv.swap_max === '0', `memory.swap.max=${kv.swap_max}`),
     want('pids_cap', kv.pids_max === '512', `pids.max=${kv.pids_max}`),
     want('cpu_cap', kv.cpu_max === '400000 100000', `cpu.max=${kv.cpu_max}`),
-    want('cpuset', kv.cpuset === '10-13', `cpuset=${kv.cpuset}`),
+    want('cpuset', kv.cpuset === expectedCpuset, kv.cpuset === expectedCpuset ? `cpuset=${kv.cpuset}` : `cpuset=${kv.cpuset} (expected ${expectedCpuset})`),
     want('nofile', kv.nofile === '1024', `nofile=${kv.nofile}`),
     want('readonly_fs', writable.length === 0, writable.length ? `writable: ${writable.join(', ')}` : '/harness /submission /etc /opt /usr / read-only'),
     want('scratch_writable', ['/work', '/tmp', '/out'].every((d) => rwOk.includes(d)), `writable scratch: ${rwOk.join(', ')}`),
@@ -119,7 +120,7 @@ export function assessPosture(text) {
   ];
 }
 
-async function probe(driver, workRoot, { image, digest, harnessDir, timeoutS, script }) {
+async function probe(driver, workRoot, { image, digest, harnessDir, timeoutS, script, cpusetCpus }) {
   const dir = await mkdtemp(join(workRoot, 'probe-'));
   try {
     const sub = join(dir, 'sub');
@@ -129,7 +130,7 @@ async function probe(driver, workRoot, { image, digest, harnessDir, timeoutS, sc
     await mkdir(out);
     await driver.prepareOutDir(out);
     const name = newContainerName('selftest');
-    const argv = buildPodmanArgs({ image, digest, timeoutS, harnessDir, subDir: sub, outDir: out, command: ['/bin/sh', '-c', script], name });
+    const argv = buildPodmanArgs({ image, digest, timeoutS, harnessDir, subDir: sub, outDir: out, command: ['/bin/sh', '-c', script], name, cpusetCpus });
     return await driver.run(argv, { name, timeoutS });
   } finally {
     const ok = await driver.unshareRemove(dir).catch(() => false);
@@ -280,7 +281,7 @@ async function needsRawRun(dir, allowlist) {
  * through the container gate. Production never gets here, because checkFileList and assembleSubmission
  * reject these first; the selftest proves the image's gate rejects them as well.
  */
-async function runRawCase(ch, c, { driver, jobsDir, arch, n }) {
+async function runRawCase(ch, c, { driver, jobsDir, arch, n, cpusetCpus }) {
   await mkdir(jobsDir, { recursive: true, mode: 0o700 });
   const jobDir = await mkdtemp(join(jobsDir, `selftest-raw-${n}-`));
   const capture = new LogCapture({ headBytes: 72 * 1024, tailBytes: 24 * 1024 });
@@ -306,7 +307,7 @@ async function runRawCase(ch, c, { driver, jobsDir, arch, n }) {
       }
     };
     await copy(c.dir, subDir, '');
-    const outcome = await runPhases({ challenge: ch, subDir, jobDir, driver, capture, elapsedMs: () => 0 });
+    const outcome = await runPhases({ challenge: ch, subDir, jobDir, driver, capture, elapsedMs: () => 0, cpusetCpus });
     if (outcome.kind !== 'merged') return outcome;
     const core = buildCore({ challenge: ch, harnessSha256: ch.harness_sha256, submissionSha256: submissionHash(digests), merged: outcome.merged, arch });
     return { kind: 'result', core, raw: true };
@@ -316,8 +317,8 @@ async function runRawCase(ch, c, { driver, jobsDir, arch, n }) {
   }
 }
 
-async function runCase(ch, c, { driver, jobsDir, arch, n }) {
-  if (c.strict && (await needsRawRun(c.dir, ch.allowlist))) return runRawCase(ch, c, { driver, jobsDir, arch, n });
+async function runCase(ch, c, { driver, jobsDir, arch, n, cpusetCpus }) {
+  if (c.strict && (await needsRawRun(c.dir, ch.allowlist))) return runRawCase(ch, c, { driver, jobsDir, arch, n, cpusetCpus });
   const { files, contents, submissionSha256 } = await filesFromDir(c.dir, ch.allowlist);
   const job = {
     job_id: `selftest-${n}`,
@@ -328,7 +329,7 @@ async function runCase(ch, c, { driver, jobsDir, arch, n }) {
     files,
   };
   const bySha = new Map(files.map((f) => [f.sha256, contents.get(f.path)]));
-  return executeJob({ job, challenges: new Map([[ch.id, ch]]), fetchFile: async (sha) => bySha.get(sha), driver, jobsDir, arch });
+  return executeJob({ job, challenges: new Map([[ch.id, ch]]), fetchFile: async (sha) => bySha.get(sha), driver, jobsDir, arch, cpusetCpus });
 }
 
 /**
@@ -343,6 +344,7 @@ export async function runSelftest({ config, challenges, driver, arch, quick = fa
     results.push(r);
     onResult(r);
   };
+  const cpusetCpus = normalizeCpuset(config.cpuset_cpus ?? SANDBOX.cpusetCpus);
   const workRoot = join(config.state_dir, 'selftest');
   await mkdir(workRoot, { recursive: true, mode: 0o700 });
   const selected = [...challenges.values()].filter((c) => !only || c.id === only);
@@ -353,17 +355,17 @@ export async function runSelftest({ config, challenges, driver, arch, quick = fa
   for (const c of runnable) if (!images.has(c.digest)) images.set(c.digest, c);
   for (const [digest, c] of images) {
     const label = `${c.image}@${digest.slice(0, 19)}`;
-    const run = await probe(driver, workRoot, { image: c.image, digest, harnessDir: c.harness_dir, timeoutS: 30, script: POSTURE_SCRIPT });
+    const run = await probe(driver, workRoot, { image: c.image, digest, harnessDir: c.harness_dir, timeoutS: 30, script: POSTURE_SCRIPT, cpusetCpus });
     if (run.exitCode !== 0) {
       add({ group: `posture ${label}`, id: 'probe', ok: false, detail: `probe exited ${run.exitCode}: ${run.log.toString().slice(0, 300)}` });
       continue;
     }
-    for (const r of assessPosture(run.log.toString())) add({ group: `posture ${label}`, ...r });
+    for (const r of assessPosture(run.log.toString(), { cpusetCpus })) add({ group: `posture ${label}`, ...r });
   }
   const first = runnable[0];
   if (first) {
     for (const p of CAP_PROBES) {
-      const run = await probe(driver, workRoot, { image: first.image, digest: first.digest, harnessDir: first.harness_dir, timeoutS: p.timeoutS, script: p.script });
+      const run = await probe(driver, workRoot, { image: first.image, digest: first.digest, harnessDir: first.harness_dir, timeoutS: p.timeoutS, script: p.script, cpusetCpus });
       add({ group: 'caps', id: p.id, ok: p.pass(run), detail: `${p.expect}; got exit ${run.exitCode} after ${run.wallMs} ms` });
     }
   }
@@ -381,7 +383,7 @@ export async function runSelftest({ config, challenges, driver, arch, quick = fa
         const cores = [];
         let failure = null;
         for (let i = 0; i < runs && !failure; i++) {
-          const res = await runCase(ch, c, { driver, jobsDir: join(workRoot, 'jobs'), arch, n: n++ });
+          const res = await runCase(ch, c, { driver, jobsDir: join(workRoot, 'jobs'), arch, n: n++, cpusetCpus });
           if (res.kind !== 'result') failure = `${res.kind}: ${res.code ?? ''} ${res.message ?? ''}`.trim();
           else {
             cores.push(res.core);
