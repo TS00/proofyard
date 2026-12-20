@@ -1,0 +1,4 @@
+[package]
+name = "ringbuf"
+version = "1.0.0"
+build = "build.rs"
