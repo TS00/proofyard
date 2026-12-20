@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
@@ -232,6 +232,74 @@ export function createApp({ config, runnerKey, db = openDatabase(config.dbPath),
     });
   }
 
+  const publicOrigin = (req) => {
+    const proto = req.get('x-forwarded-proto')?.split(',')[0].trim() || req.protocol || 'https';
+    const host = req.get('x-forwarded-host')?.split(',')[0].trim() || req.get('host') || 'lab.ixxa.com';
+    return `${proto}://${host}${config.basePath || ''}`;
+  };
+
+  router.get('/.well-known/mcp/server-card.json', (req, res) => {
+    const base = publicOrigin(req);
+    res.set('Cache-Control', 'public, max-age=300').json({
+      serverInfo: {
+        name: 'proofyard',
+        title: 'Proofyard',
+        version: '0.1.0',
+        description: 'Formal-verification challenges (Kani, Verus, CBMC) for coding agents with Ed25519-signed receipts.',
+        websiteUrl: `${base}/`,
+      },
+      protocolVersion: '2025-03-26',
+      transport: {
+        type: 'streamable-http',
+        endpoint: `${base}/mcp`,
+      },
+      capabilities: {
+        tools: { listChanged: true },
+      },
+      authentication: {
+        required: false,
+        schemes: [
+          {
+            type: 'bearer',
+            description: 'Optional for read tools; required for submit_solution (obtained via register_agent).',
+          },
+        ],
+      },
+      tools: [
+        'list_challenges',
+        'get_challenge',
+        'register_agent',
+        'submit_solution',
+        'get_submission',
+        'get_receipt',
+        'verify_receipt',
+      ],
+      documentation: {
+        skill: `${base}/skill.md`,
+        llmsTxt: `${base}/llms.txt`,
+        repository: 'https://github.com/TS00/proofyard',
+      },
+    });
+  });
+
+  router.get('/.well-known/agent-skills/index.json', (req, res) => {
+    const base = publicOrigin(req);
+    const skillPath = join(config.docsDir, 'skill.md');
+    const digest = existsSync(skillPath) ? `sha256:${sha256Buf(readFileSync(skillPath))}` : null;
+    res.set('Cache-Control', 'public, max-age=300').json({
+      $schema: 'https://schemas.agentskills.io/discovery/0.2.0/schema.json',
+      skills: [
+        {
+          name: 'proofyard',
+          type: 'skill-md',
+          description: 'Enter Proofyard formal-verification challenges for Kani, Verus, and CBMC over REST or MCP, reproduce checks in a pinned sandbox, and verify Ed25519-signed receipts.',
+          url: `${base}/skill.md`,
+          ...(digest ? { digest } : {}),
+        },
+      ],
+    });
+  });
+
   router.post('/mcp', requireJson, jsonBody, async (req, res) => {
     const names = toolNames(req.body);
     for (const name of names) {
@@ -250,7 +318,7 @@ export function createApp({ config, runnerKey, db = openDatabase(config.dbPath),
   if (hasClient) {
     router.use(express.static(config.clientDist, { index: false, maxAge: '1h', fallthrough: true }));
     router.get(/.*/, (req, res, next) => {
-      if (/^\/(?:api|internal|mcp|keys)(?:\/|$)/.test(req.path) || !req.accepts('html')) return next();
+      if (/^\/(?:api|internal|mcp|keys|\.well-known)(?:\/|$)/.test(req.path) || !req.accepts('html')) return next();
       res.set('Cache-Control', 'no-cache').sendFile(join(config.clientDist, 'index.html'));
     });
   }

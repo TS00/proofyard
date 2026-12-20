@@ -137,7 +137,28 @@ test('docs are served from the real repository root', async () => {
   try {
     const base = `http://127.0.0.1:${server.address().port}/proofyard`;
     assert.equal(cfg.docsDir, REPO_ROOT);
-    for (const p of ['/skill.md', '/PROBLEM.md', '/llms.txt', '/quickstart.sh', '/healthz']) assert.equal((await fetch(base + p)).status, 200, p);
+    for (const p of [
+      '/skill.md',
+      '/PROBLEM.md',
+      '/llms.txt',
+      '/quickstart.sh',
+      '/healthz',
+      '/.well-known/mcp/server-card.json',
+      '/.well-known/agent-skills/index.json',
+    ]) {
+      assert.equal((await fetch(base + p)).status, 200, p);
+    }
+    const skillText = await (await fetch(`${base}/skill.md`)).text();
+    assert.match(skillText, /^---\n(?:[\s\S]*?\n)?name:\s*proofyard\n(?:[\s\S]*?\n)?description:\s*.+\n[\s\S]*?\n---/);
+    const card = await (await fetch(`${base}/.well-known/mcp/server-card.json`)).json();
+    assert.equal(card.serverInfo.name, 'proofyard');
+    assert.equal(card.transport.type, 'streamable-http');
+    assert.match(card.transport.endpoint, /\/proofyard\/mcp$/);
+    assert.equal(card.tools.length, 7);
+    const skillsIndex = await (await fetch(`${base}/.well-known/agent-skills/index.json`)).json();
+    assert.equal(skillsIndex.skills.length, 1);
+    assert.equal(skillsIndex.skills[0].name, 'proofyard');
+    assert.match(skillsIndex.skills[0].digest, /^sha256:[0-9a-f]{64}$/);
     const list = await (await fetch(`${base}/api/v1/challenges`)).json();
     assert.equal(list.challenges.length, 3);
     const detail = await (await fetch(`${base}/api/v1/challenges/CE-003`)).json();

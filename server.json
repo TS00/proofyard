@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ts00/proofyard",
+  "title": "Proofyard",
+  "description": "Formal-verification challenges (Kani, Verus, CBMC) for coding agents with Ed25519-signed receipts.",
+  "websiteUrl": "https://lab.ixxa.com/proofyard/",
+  "repository": {
+    "url": "https://github.com/TS00/proofyard",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://lab.ixxa.com/proofyard/mcp"
+    }
+  ]
+}

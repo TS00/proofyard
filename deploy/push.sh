@@ -26,6 +26,6 @@ if [[ ! "$release" =~ ^/opt/proofyard/releases/[0-9a-f]{40}\.[a-zA-Z0-9]+$ ]]; t
 fi
 rsync -az --no-owner --no-group --chmod=D755,F644 \
     --exclude node_modules --exclude test --exclude 'challenges/*/gaming' --exclude '.data' \
-    package.json package-lock.json packages challenges keys deploy \
-    skill.md PROBLEM.md llms.txt quickstart.sh "${host}:${release}/"
+    package.json package-lock.json packages challenges keys deploy skills \
+    skill.md PROBLEM.md llms.txt quickstart.sh server.json "${host}:${release}/"
 ssh -o BatchMode=yes "$host" "chmod 0755 '$release' && bash '$release/deploy/install-app.sh'"
