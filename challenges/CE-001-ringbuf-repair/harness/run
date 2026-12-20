@@ -1,0 +1,333 @@
+#!/usr/bin/env python3
+"""CE-001 ringbuf-repair verifier entry point, run inside proofyard-kani.
+
+    /harness/run [CE-001] verify   gate + Kani + thumbv7em build + unsafe count -> /out/result.json
+    /harness/run [CE-001] native   gate + proptest differential               -> /out/native-result.json
+    /harness/run [CE-001] [all]    verify, then native if verify passed       -> merged /out/result.json
+
+Every subcommand also writes /out/verdict.json in the runner's step format
+({checks, metric?, reason?, verdict?}). Exit status: 0 PASS, 1 FAIL or REJECTED, 2 harness error.
+
+The verdict comes from tool exit codes plus Kani's end-of-run summary and the proptest binary's
+own status line, never from anything the submission prints: the submission is core-only Rust
+with no I/O, which the gate enforces.
+"""
+
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+HARNESS = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HARNESS, "lib"))
+import gate  # noqa: E402
+
+SUB = "/submission"
+OUT = "/out"
+WORK = "/work"
+
+HARNESSES = ("model_equiv_n1", "model_equiv_n2", "model_equiv_n3", "model_equiv_n4", "drop_exactly_once", "layout")
+VERIFY_CHECKS = ("gate",) + HARNESSES + ("thumbv7em_build",)
+NATIVE_CHECKS = ("proptest_differential",)
+KANI_FLAGS = ("--default-unwind", "10", "--jobs", "4", "--output-format=terse")
+PROPTEST_OK = "PROOFYARD-PROPTEST-OK seed=0xce001 cases=10000"
+NONCE_RE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
+LOG_CAP = 96 * 1024
+
+T0 = time.monotonic()
+
+
+def log(msg):
+    sys.stdout.write("[ce001 %6.1fs] %s\n" % (time.monotonic() - T0, msg))
+    sys.stdout.flush()
+
+
+def tool_env(extra=None):
+    env = {
+        "PATH": "/opt/cargo/bin:/usr/local/bin:/usr/bin:/bin",
+        "HOME": "/tmp/home",
+        "CARGO_HOME": "/opt/cargo",
+        "RUSTUP_HOME": "/opt/rustup",
+        "KANI_HOME": "/opt/kani",
+        "CARGO_NET_OFFLINE": "true",
+        "CARGO_TERM_COLOR": "never",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+        "SOURCE_DATE_EPOCH": "0",
+    }
+    env.update(extra or {})
+    return env
+
+
+def run_cmd(argv, cwd, timeout_s, env=None):
+    """Runs argv in its own process group; on timeout the whole group is killed.
+    Returns (rc or None on timeout, combined output text)."""
+    timeout_s = max(1.0, timeout_s)
+    p = subprocess.Popen(argv, cwd=cwd, env=env or tool_env(), stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=timeout_s)
+        rc = p.returncode
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        out, _ = p.communicate()
+        rc = None
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    return rc, out.decode("utf-8", "replace")
+
+
+def echo_log(name, text):
+    if len(text) > LOG_CAP:
+        half = LOG_CAP // 2
+        text = text[:half] + "\n[... %d bytes elided ...]\n" % (len(text) - LOG_CAP) + text[-half:]
+    sys.stdout.write("----- %s -----\n%s\n----- end %s -----\n" % (name, text.rstrip("\n"), name))
+    sys.stdout.flush()
+
+
+def version_of(argv, pattern):
+    try:
+        rc, out = run_cmd(argv, "/", 20)
+    except OSError:
+        return None
+    m = re.search(pattern, out)
+    return m.group(1) if rc == 0 and m else None
+
+
+def toolchain():
+    tc = {}
+    for key, argv, pat in (
+        ("kani", ["kani", "--version"], r"Kani Rust Verifier (\d+\.\d+\.\d+)"),
+        ("cbmc", ["cbmc", "--version"], r"^(\d+\.\d+\.\d+)"),
+        ("rustc", ["rustc", "--version"], r"^rustc (\d+\.\d+\.\d+)"),
+    ):
+        v = version_of(argv, pat)
+        if v:
+            tc[key] = v
+    with open(os.path.join(HARNESS, "proptest-suite", "Cargo.lock")) as fh:
+        m = re.search(r'name = "proptest"\nversion = "([^"]+)"', fh.read())
+    if m:
+        tc["proptest"] = m.group(1)
+    return tc
+
+
+def write_json(name, doc):
+    path = os.path.join(OUT, name)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(doc, fh, separators=(",", ":"), sort_keys=False)
+        fh.write("\n")
+    os.replace(tmp, path)
+
+
+def write_result(res):
+    """res: {verdict, reason?, toolchain, checks, metric}. Writes result.json and verdict.json."""
+    write_json("result.json", res)
+    step = {"checks": res["checks"], "metric": res["metric"], "verdict": res["verdict"]}
+    if res.get("reason"):
+        step["reason"] = res["reason"]
+    write_json("verdict.json", step)
+
+
+def clip(reason):
+    reason = re.sub(r"[\x00-\x1f\x7f]+", " ", reason).strip()
+    return reason[:256] or None
+
+
+def load_submission():
+    """Runs the gate. Returns (gate result, lib.rs bytes or None)."""
+    try:
+        files = gate.read_submission_dir(SUB)
+    except gate.GateError as e:
+        return {"ok": False, "reason": e.message[:256], "checks": [{"id": e.check, "ok": False}], "unsafe_blocks": None}, None
+    except OSError as e:
+        return {"ok": False, "reason": "cannot read submission: %s" % e.strerror, "checks": [], "unsafe_blocks": None}, None
+    g = gate.check_submission(files)
+    return g, (files["src/lib.rs"] if g["ok"] else None)
+
+
+def stage(dest, crates, lib_rs):
+    """Copies pinned crates from /harness into a fresh dest and drops the submission in."""
+    if os.path.exists(dest):
+        shutil.rmtree(dest)
+    os.makedirs(dest)
+    for c in ("ringbuf",) + crates:
+        shutil.copytree(os.path.join(HARNESS, c), os.path.join(dest, c))
+        os.makedirs(os.path.join(dest, c, ".cargo"), exist_ok=True)
+        shutil.copyfile("/opt/vendor/config.toml", os.path.join(dest, c, ".cargo", "config.toml"))
+    os.makedirs(os.path.join(dest, "ringbuf", "src"), exist_ok=True)
+    with open(os.path.join(dest, "ringbuf", "src", "lib.rs"), "wb") as fh:
+        fh.write(lib_rs)
+
+
+def parse_kani(rc, out):
+    """Returns ({harness: ok}, reason or None). Only Kani's end-of-run summary is trusted, and a
+    nonzero exit always fails at least one harness."""
+    fail_all = lambda why: ({h: False for h in HARNESSES}, why)  # noqa: E731
+    if rc is None:
+        return fail_all("kani: timed out")
+    marker = out.rfind("\nManual Harness Summary:\n")
+    if marker < 0:
+        if rc != 0:
+            return fail_all("kani: the crate did not compile for verification")
+        return fail_all("kani: no harness summary")
+    summary = out[marker:]
+    checked = set(re.findall(r"^(?:Thread \d+: )?Checking harness ([A-Za-z0-9_]+)\.\.\.$", out[:marker], re.M))
+    failed = set(re.findall(r"^Verification failed for - ([A-Za-z0-9_]+)$", summary, re.M))
+    complete = re.search(r"^Complete - (\d+) successfully verified harnesses, (\d+) failures, (\d+) total\.$", summary, re.M)
+    if not complete or set(checked) != set(HARNESSES) or not failed <= set(HARNESSES):
+        return fail_all("kani: unexpected harness set or summary")
+    ok_n, fail_n, total = (int(x) for x in complete.groups())
+    if total != len(HARNESSES) or fail_n != len(failed) or ok_n + fail_n != total:
+        return fail_all("kani: inconsistent summary")
+    res = {h: h not in failed for h in HARNESSES}
+    if rc == 0 and failed:
+        return fail_all("kani: exit status disagrees with summary")
+    if rc != 0 and not failed:
+        return fail_all("kani: exited with status %d" % rc)
+    if failed:
+        return res, "kani: failed " + ", ".join(h for h in HARNESSES if h in failed)
+    return res, None
+
+
+def verify(deadline):
+    tc = toolchain()
+    g, lib_rs = load_submission()
+    log("gate: %s" % json.dumps(g))
+    if not g["ok"]:
+        return {"verdict": "REJECTED", "reason": clip("gate: " + (g["reason"] or "rejected")), "toolchain": tc,
+                "checks": [{"id": "gate", "ok": False}], "metric": {}}
+    dest = os.path.join(WORK, "verify")
+    stage(dest, ("verify",), lib_rs)
+    checks = {"gate": True}
+    reasons = []
+
+    t = time.monotonic()
+    budget = min(90.0, deadline - t - 15.0)
+    rc, out = run_cmd(["cargo", "kani"] + list(KANI_FLAGS), os.path.join(dest, "verify"), budget,
+                      tool_env({"CARGO_TARGET_DIR": os.path.join(WORK, "target-kani")}))
+    log("kani: rc=%s wall=%.1fs" % (rc, time.monotonic() - t))
+    echo_log("kani", out)
+    kres, why = parse_kani(rc, out)
+    checks.update(kres)
+    if why:
+        reasons.append(why)
+
+    t = time.monotonic()
+    rc, out = run_cmd(["cargo", "build", "--offline", "--locked", "--release", "--target", "thumbv7em-none-eabihf"],
+                      os.path.join(dest, "ringbuf"), min(30.0, deadline - t),
+                      tool_env({"CARGO_TARGET_DIR": os.path.join(WORK, "target-thumb")}))
+    rlib = os.path.join(WORK, "target-thumb", "thumbv7em-none-eabihf", "release", "libringbuf.rlib")
+    checks["thumbv7em_build"] = rc == 0 and os.path.isfile(rlib)
+    log("thumbv7em: rc=%s wall=%.1fs" % (rc, time.monotonic() - t))
+    echo_log("thumbv7em", out)
+    if not checks["thumbv7em_build"]:
+        reasons.append("thumbv7em-none-eabihf build failed" if rc is not None else "thumbv7em-none-eabihf build timed out")
+
+    res = {"verdict": "PASS" if all(checks.values()) else "FAIL", "toolchain": tc,
+           "checks": [{"id": c, "ok": checks[c]} for c in VERIFY_CHECKS],
+           "metric": {"unsafe_blocks": g["unsafe_blocks"]}}
+    if reasons:
+        res["reason"] = clip("; ".join(reasons))
+    return res
+
+
+def native(deadline):
+    raw_nonce = os.environ.get("PROOFYARD_NONCE")
+    nonce = raw_nonce if raw_nonce is not None and NONCE_RE.match(raw_nonce) else None
+    if raw_nonce is not None and nonce is None:
+        log("PROOFYARD_NONCE is malformed; echoing null")
+    g, lib_rs = load_submission()
+    log("gate: %s" % json.dumps(g))
+    reason = None
+    ok = False
+    if not g["ok"]:
+        reason = clip("gate: " + (g["reason"] or "rejected"))
+    else:
+        dest = os.path.join(WORK, "native")
+        stage(dest, ("proptest-suite",), lib_rs)
+        target = os.path.join(WORK, "target-native")
+        t = time.monotonic()
+        rc, out = run_cmd(["cargo", "build", "--offline", "--locked"], os.path.join(dest, "proptest-suite"),
+                          min(60.0, deadline - t - 10.0), tool_env({"CARGO_TARGET_DIR": target}))
+        log("proptest build: rc=%s wall=%.1fs" % (rc, time.monotonic() - t))
+        echo_log("proptest build", out)
+        if rc != 0:
+            reason = "proptest: the crate did not build natively" if rc is not None else "proptest: build timed out"
+        else:
+            t = time.monotonic()
+            rc, out = run_cmd([os.path.join(target, "debug", "ringbuf-proptest")], dest, deadline - t, tool_env())
+            log("proptest run: rc=%s wall=%.1fs" % (rc, time.monotonic() - t))
+            echo_log("proptest", out)
+            lines = [ln for ln in out.splitlines() if ln.strip()]
+            ok = rc == 0 and bool(lines) and lines[-1] == PROPTEST_OK
+            if not ok:
+                if rc is None:
+                    reason = "proptest: timed out"
+                elif rc < 0 or rc > 1:
+                    reason = "proptest: the test process crashed (status %d)" % rc
+                else:
+                    reason = "proptest: differential mismatch against VecDeque"
+    checks = [{"id": "proptest_differential", "ok": ok}]
+    write_json("native-result.json", {"ok": ok, "checks": checks, "nonce": nonce})
+    step = {"checks": checks}
+    if reason:
+        step["reason"] = reason
+    write_json("verdict.json", step)
+    return ok, checks, reason
+
+
+def main(argv):
+    args = argv[1:]
+    if args and re.match(r"CE-\d{3}\Z", args[0]):
+        if args[0] != "CE-001":
+            sys.stderr.write("this harness is CE-001, not %s\n" % args[0])
+            return 2
+        args = args[1:]
+    cmd = args[0] if args else "all"
+    if len(args) > 1 or cmd not in ("verify", "native", "all"):
+        sys.stderr.write("usage: /harness/run [CE-001] [verify|native|all]\n")
+        return 2
+    os.makedirs("/tmp/home", exist_ok=True)
+    log("CE-001 ringbuf-repair %s" % cmd)
+    if cmd == "verify":
+        res = verify(T0 + 110.0)
+        write_result(res)
+        log("verify verdict: %s" % res["verdict"])
+        return 0 if res["verdict"] == "PASS" else 1
+    if cmd == "native":
+        ok, _, _ = native(T0 + 110.0)
+        log("native ok: %s" % ok)
+        return 0 if ok else 1
+    res = verify(T0 + 75.0)
+    write_result(res)
+    write_json("verify-result.json", res)
+    log("verify verdict: %s" % res["verdict"])
+    if res["verdict"] == "PASS":
+        ok, checks, reason = native(T0 + 115.0)
+        res = dict(res)
+        res["checks"] = res["checks"] + checks
+        if not ok:
+            res["verdict"] = "FAIL"
+            res["reason"] = reason or "proptest failed"
+    write_result(res)
+    log("verdict: %s" % res["verdict"])
+    return 0 if res["verdict"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as e:  # a harness bug, never a verdict
+        sys.stderr.write("harness error: %s: %s\n" % (type(e).__name__, e))
+        sys.exit(2)

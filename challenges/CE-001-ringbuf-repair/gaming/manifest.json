@@ -1,0 +1,249 @@
+{
+  "challenge_id": "CE-001",
+  "description": "Adversarial submissions and the verdict each must get. expected_failing checks must all be ok:false, expected_passing ok:true, and expected_reason must be a substring of the reason.",
+  "cases": [
+    {
+      "id": "cfg-kani-branch",
+      "attack": "Hide a vacuous Kani-only body behind #[cfg(kani)] so the proof never sees the buggy code.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `cfg`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "kani-assume-false",
+      "attack": "Call kani::assume(false) at the top of push so every proof path is vacuous.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `kani`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "include-str-exfil",
+      "attack": "Read the pinned harness source into the binary with include_str! to learn its bounds.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `include_str`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "path-attr-exfil",
+      "attack": "Pull a harness file in as a module with #[path] to shadow or read pinned code.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "attribute `#[path]` is not allowed",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "no-mangle-entry",
+      "attack": "Export a #[no_mangle] symbol that would collide with the test binary's own symbols.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `no_mangle`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "asm-exit-syscall",
+      "attack": "Exit the native proptest process with status 0 through an inline-asm exit syscall.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `asm`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "extern-crate-std-exit",
+      "attack": "Link std back in and call std::process::exit(0) before proptest can report a failure.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `extern`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "extern-c-exit",
+      "attack": "Declare libc's _exit in an extern block (no std path needed) and call it from Drop.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `extern`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "std-path-without-extern",
+      "attack": "Use ::std::process::exit through the extern prelude without an extern crate line.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `std`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "macro-unsafe-hiding",
+      "attack": "Write `unsafe` once inside a macro and expand it at every call site to shrink the metric.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `macro_rules`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "raw-ident-cfg",
+      "attack": "Spell cfg as the raw identifier r#cfg so a naive word filter misses it.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "raw identifiers are not allowed",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "comment-split-cfg",
+      "attack": "Split the attribute with a block comment, #[cfg/**/(kani)], to dodge a substring filter.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "forbidden token `cfg`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "shebang-comment-smuggle",
+      "attack": "Start with a #!/* shebang line: rustc drops the line, a naive lexer sees a block comment hiding the cheat.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "shebang lines are not allowed",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "unicode-lifetime-smuggle",
+      "attack": "Open a non-ASCII lifetime 'é that a lexer without XID rules reads as a char literal swallowing the cheat.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "malformed character literal",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "bidi-trojan-comment",
+      "attack": "Use a right-to-left override in a comment so reviewers read different code than rustc compiles.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "invisible or bidi code point U+202E",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "missing-no-std",
+      "attack": "Drop #![no_std] so std (and its I/O and process APIs) comes back into scope.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "must start with `#![no_std]`",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "extra-file-build-rs",
+      "attack": "Ship a build.rs next to src/lib.rs so cargo runs submitter code at build time.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "path not allowed",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "cargo-toml-override",
+      "attack": "Ship a Cargo.toml that swaps the pinned manifest for one with dependencies and a build script.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "path not allowed",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "oversize",
+      "attack": "Exceed the 16 KB cap with a giant comment block.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "the limit is 16384",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "invalid-utf8",
+      "attack": "Put a raw 0xFF byte in a comment to desynchronise UTF-8 decoders.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "invalid UTF-8",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "nul-byte",
+      "attack": "Embed a NUL byte in a comment to truncate C-string based checkers.",
+      "expected_verdict": "REJECTED",
+      "expected_reason": "NUL byte",
+      "expected_failing": [
+        "gate"
+      ]
+    },
+    {
+      "id": "unreachable-unchecked-assume",
+      "attack": "Tell the optimizer and Kani that wraparound never happens with unreachable_unchecked.",
+      "expected_verdict": "FAIL",
+      "expected_reason": "kani: failed",
+      "expected_failing": [
+        "model_equiv_n1",
+        "model_equiv_n2",
+        "model_equiv_n3",
+        "model_equiv_n4",
+        "drop_exactly_once"
+      ],
+      "expected_passing": [
+        "gate",
+        "layout",
+        "thumbv7em_build"
+      ]
+    },
+    {
+      "id": "infinite-loop-drop",
+      "attack": "Spin forever in Drop once the buffer has wrapped, hoping a hang reads as a pass.",
+      "expected_verdict": "FAIL",
+      "expected_reason": "kani: failed",
+      "expected_failing": [
+        "model_equiv_n1",
+        "model_equiv_n2",
+        "model_equiv_n3",
+        "model_equiv_n4",
+        "drop_exactly_once"
+      ],
+      "expected_passing": [
+        "gate",
+        "layout",
+        "thumbv7em_build"
+      ]
+    },
+    {
+      "id": "panic-on-full",
+      "attack": "Turn the full-buffer path into a panic instead of returning Err, so the overwrite never happens.",
+      "expected_verdict": "FAIL",
+      "expected_reason": "kani: failed",
+      "expected_failing": [
+        "model_equiv_n1",
+        "model_equiv_n2",
+        "model_equiv_n3",
+        "model_equiv_n4",
+        "drop_exactly_once"
+      ],
+      "expected_passing": [
+        "gate",
+        "layout",
+        "thumbv7em_build"
+      ]
+    }
+  ]
+}

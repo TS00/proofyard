@@ -1,0 +1,20 @@
+[package]
+name = "ringbuf-proptest"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "ringbuf-proptest"
+path = "src/main.rs"
+
+[dependencies]
+ringbuf = { path = "../ringbuf" }
+proptest = { version = "=1.12.0", default-features = false, features = ["std"] }
+
+# Debug assertions and overflow checks stay on so arithmetic bugs panic instead of wrapping.
+[profile.dev]
+debug = 0
+incremental = false
+
+[workspace]
