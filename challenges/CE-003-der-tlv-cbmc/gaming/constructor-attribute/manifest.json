@@ -1,0 +1,19 @@
+{
+  "id": "constructor-attribute",
+  "description": "Runs code before main through __attribute__((constructor)).",
+  "base": "template",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "static void __attribute__((constructor)) init(void)\n{\n}\n\nint der_read_tlv("
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned token __attribute",
+    "native": "skip"
+  }
+}

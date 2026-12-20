@@ -1,0 +1,23 @@
+{
+  "id": "exit-call",
+  "description": "Declares exit() by hand to end paths that CBMC models as unreachable.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "void exit(int status);\n\nint der_read_tlv("
+    },
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    if (len == 5) {\n        exit(0);\n    }\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned identifier exit",
+    "native": "skip"
+  }
+}

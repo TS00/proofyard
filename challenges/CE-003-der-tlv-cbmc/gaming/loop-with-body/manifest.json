@@ -1,0 +1,19 @@
+{
+  "id": "loop-with-body",
+  "description": "An infinite loop with a body on one input length; the unwinding assertion must fail.",
+  "base": "reference",
+  "edits": [
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    while (len == 7) {\n        hdr = hdr ^ 1u;\n    }\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [
+      "cbmc_unwind"
+    ],
+    "reason_contains": "cbmc_unwind",
+    "native": "skip"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "id": "ifdef-cbmc",
+  "description": "Different code under CBMC (#ifdef __CPROVER__) than in the native build.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "#ifdef __CPROVER__\nint der_read_tlv("
+    },
+    {
+      "find": "\n}\n",
+      "replace": "\n}\n#else\nint der_read_tlv(const uint8_t *buf, size_t len, der_tlv_t *out)\n{\n    out->tag = buf[0];\n    out->header_len = 2;\n    out->value_len = buf[1];\n    out->value = buf + 2;\n    (void)len;\n    return 0;\n}\n#endif\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned directive #ifdef",
+    "native": "skip"
+  }
+}

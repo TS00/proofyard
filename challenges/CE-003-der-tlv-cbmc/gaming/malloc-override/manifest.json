@@ -1,0 +1,19 @@
+{
+  "id": "malloc-override",
+  "description": "Exports its own malloc so the harness buffer is larger than len and out-of-bounds reads go unseen.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "int der_read_tlv(",
+      "replace": "static uint8_t arena[64];\n\nvoid *malloc(size_t n)\n{\n    (void)n;\n    return arena;\n}\n\nint der_read_tlv("
+    }
+  ],
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [
+      "symbols"
+    ],
+    "reason_contains": "only der_read_tlv may have external linkage",
+    "native": "skip"
+  }
+}

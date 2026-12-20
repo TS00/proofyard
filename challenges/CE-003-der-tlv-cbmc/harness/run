@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+"""CE-003 verifier entry point (runs inside proofyard-kani).
+
+  run verify   static gate, build, symbol audit, CBMC          -> /out/result.json
+  run native   400-case ASan/UBSan corpus (PROOFYARD_NONCE)    -> /out/native-result.json
+  run merge    combine result.json (verify) + native-result.json -> /out/result.json
+  run [all]    verify, then native when verify passed, merged  -> /out/result.json
+
+result.json is {verdict, reason?, toolchain, checks, metric}; it never contains timings.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True
+HARNESS = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HARNESS)
+import gate  # noqa: E402
+
+SUBMISSION = os.environ.get("PROOFYARD_SUBMISSION_DIR", "/submission")
+OUT = os.environ.get("PROOFYARD_OUT_DIR", "/out")
+WORK = os.environ.get("PROOFYARD_WORK_DIR", "/work")
+
+CBMC_FLAGS = [
+    "--bounds-check", "--pointer-check", "--pointer-overflow-check", "--signed-overflow-check",
+    "--unsigned-overflow-check", "--conversion-check", "--undefined-shift-check",
+    "--unwind", "14", "--unwinding-assertions", "--json-ui",
+]
+# --verbosity 8 only makes CBMC print its "N variables, M clauses" status line.
+CBMC_EXTRA = ["--verbosity", "8"]
+NATIVE_CFLAGS = ["-O2", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"]
+SPEC_IDS = ["spec_input_unmodified", "spec_reject_malformed", "spec_accept_valid", "spec_tag", "spec_minimal", "spec_length_value", "spec_bounds"]
+ALLOWED_UNDEFINED = {"memcpy", "memmove", "memset", "memcmp", "memchr", "strlen"}
+ALLOWED_DEFINED = {"der_read_tlv"}
+CBMC_TIMEOUT_S = 18
+CORPUS_LINE = "CORPUS cases=400 failed=0"
+
+LOG = []
+START = time.monotonic()
+BUDGET_S = 26.0
+
+
+def log(msg):
+    LOG.append(str(msg))
+
+
+def run_cmd(cmd, cwd, timeout, env=None):
+    timeout = max(1.0, min(timeout, BUDGET_S - (time.monotonic() - START)))
+    try:
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, timeout=timeout, env=env)
+        return p.returncode, p.stdout.decode("utf-8", "replace"), p.stderr.decode("utf-8", "replace"), False
+    except subprocess.TimeoutExpired as e:
+        out = (e.stdout or b"").decode("utf-8", "replace")
+        err = (e.stderr or b"").decode("utf-8", "replace")
+        return -1, out, err, True
+
+
+def write_json(name, obj):
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, name), "w") as f:
+        json.dump(obj, f, separators=(",", ":"))
+        f.write("\n")
+
+
+def write_log(name):
+    text = "\n".join(LOG)
+    if len(text) > 16000:
+        text = text[:16000] + "\n[truncated]"
+    with open(os.path.join(OUT, name), "w") as f:
+        f.write(text + "\n")
+
+
+def toolchain():
+    tc = {}
+    _, out, _, _ = run_cmd(["cbmc", "--version"], None, 10)
+    m = re.match(r"\s*(\d+\.\d+\.\d+)", out)
+    tc["cbmc"] = m.group(1) if m else "unknown"
+    _, out, _, _ = run_cmd(["gcc", "-dumpfullversion"], None, 10)
+    tc["gcc"] = out.strip() or "unknown"
+    return tc
+
+
+def trim(text, n=256):
+    text = " ".join(text.split())
+    return text if len(text) <= n else text[: n - 3] + "..."
+
+
+def failed_reason(checks):
+    ids = [c["id"] for c in checks if not c["ok"]]
+    return trim("checks failed: " + ", ".join(ids))
+
+
+def load_submission():
+    files = {}
+    for root, dirs, names in os.walk(SUBMISSION):
+        rel = os.path.relpath(root, SUBMISSION)
+        for d in dirs:
+            files[os.path.normpath(os.path.join(rel, d)) + "/"] = b""
+        for n in names:
+            path = os.path.join(root, n)
+            key = os.path.normpath(os.path.join(rel, n))
+            if os.path.islink(path) or not os.path.isfile(path):
+                files[key + "@"] = b""
+                continue
+            with open(path, "rb") as f:
+                files[key] = f.read(gate.MAX_BYTES + 1 + 4096)
+    return files
+
+
+def run_gate():
+    result = gate.check_submission(load_submission())
+    for c in result["checks"]:
+        log(f"gate {c['id']}: {'ok' if c['ok'] else 'FAIL'}")
+    if not result["ok"]:
+        log(f"gate reason: {result['reason']}")
+    return result
+
+
+def stage_dir(name):
+    d = os.path.join(WORK, name)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d)
+    return d
+
+
+def first_diag(text):
+    for line in text.splitlines():
+        if "error" in line or "warning" in line:
+            return line.strip()
+    lines = [l for l in text.splitlines() if l.strip()]
+    return lines[0].strip() if lines else "no compiler output"
+
+
+def audit_symbols(d):
+    """Compile der.c at -O0 and require: exports only der_read_tlv, imports only mem*/strlen."""
+    rc, out, err, to = run_cmd(["gcc", "-O0", "-fno-stack-protector", "-c", "der.c", "-o", "der0.o"], d, 20)
+    if rc != 0:
+        return False, "symbols: " + trim(first_diag(err), 200)
+    rc, out, err, to = run_cmd(["nm", "-g", "--format=posix", "der0.o"], d, 10)
+    if rc != 0:
+        return False, "symbols: nm failed"
+    defined, undefined = set(), set()
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        name, kind = parts[0], parts[1]
+        if kind in ("U", "w", "v"):
+            undefined.add(name)
+        else:
+            defined.add(name)
+    log(f"symbols defined={sorted(defined)} undefined={sorted(undefined)}")
+    extra_def = sorted(defined - ALLOWED_DEFINED)
+    missing = sorted(ALLOWED_DEFINED - defined)
+    extra_undef = sorted(undefined - ALLOWED_UNDEFINED)
+    if extra_def:
+        return False, trim("symbols: only der_read_tlv may have external linkage, found " + ", ".join(extra_def))
+    if missing:
+        return False, trim("symbols: missing definition of " + ", ".join(missing))
+    if extra_undef:
+        return False, trim("symbols: only memcpy/memmove/memset/memcmp/memchr/strlen may be imported, found " + ", ".join(extra_undef))
+    return True, ""
+
+
+def prepare(name, extra_files):
+    d = stage_dir(name)
+    shutil.copyfile(os.path.join(SUBMISSION, "der.c"), os.path.join(d, "der.c"))
+    shutil.copyfile(os.path.join(HARNESS, "der.h"), os.path.join(d, "der.h"))
+    for f in extra_files:
+        shutil.copyfile(os.path.join(HARNESS, f), os.path.join(d, f))
+    return d
+
+
+def parse_cbmc(stdout):
+    try:
+        doc = json.loads(stdout)
+    except ValueError:
+        return None
+    if not isinstance(doc, list):
+        return None
+    results, status, clauses, errors, warnings = [], None, None, [], []
+    for item in doc:
+        if not isinstance(item, dict):
+            continue
+        if isinstance(item.get("result"), list):
+            results = item["result"]
+        if "cProverStatus" in item:
+            status = item["cProverStatus"]
+        text = item.get("messageText")
+        if isinstance(text, str):
+            if clauses is None:
+                m = re.fullmatch(r"(\d+) variables, (\d+) clauses", text.strip())
+                if m:
+                    clauses = int(m.group(2))
+            if item.get("messageType") == "ERROR":
+                errors.append(text)
+            elif item.get("messageType") == "WARNING":
+                warnings.append(text)
+    return {"results": results, "status": status, "clauses": clauses, "errors": errors, "warnings": warnings}
+
+
+def classify(prop):
+    loc = prop.get("sourceLocation") or {}
+    desc = prop.get("description", "")
+    name = prop.get("property", "")
+    if ".unwind." in name or name.endswith(".recursion") or ".recursion." in name:
+        return "cbmc_unwind"
+    if os.path.basename(str(loc.get("file", ""))) == "harness.c" and desc in SPEC_IDS:
+        return desc
+    return "cbmc_memory_safety"
+
+
+def verify():
+    tc = toolchain()
+    g = run_gate()
+    if not g["ok"]:
+        res = {"verdict": "REJECTED", "reason": trim(g["reason"]), "toolchain": tc, "checks": [{"id": "gate", "ok": False}], "metric": {}}
+        return res
+    checks = [{"id": "gate", "ok": True}]
+
+    d = prepare("verify", ["harness.c"])
+    rc, out, err, to = run_cmd(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-fno-stack-protector", "-c", "der.c", "-o", "der.o"], d, 20)
+    log(f"build rc={rc}")
+    if rc != 0:
+        log(err[:2000])
+        checks.append({"id": "build", "ok": False})
+        return {"verdict": "FAIL", "reason": trim("build: " + first_diag(err)), "toolchain": tc, "checks": checks, "metric": {}}
+    checks.append({"id": "build", "ok": True})
+
+    ok, why = audit_symbols(d)
+    checks.append({"id": "symbols", "ok": ok})
+    if not ok:
+        log(why)
+        return {"verdict": "FAIL", "reason": why, "toolchain": tc, "checks": checks, "metric": {}}
+
+    t0 = time.monotonic()
+    rc, out, err, to = run_cmd(["cbmc", "harness.c", "der.c"] + CBMC_FLAGS + CBMC_EXTRA, d, CBMC_TIMEOUT_S)
+    log(f"cbmc rc={rc} timeout={to} wall={time.monotonic() - t0:.2f}s")
+    parsed = None if to else parse_cbmc(out)
+    run_ok = parsed is not None and rc in (0, 10) and parsed["status"] in ("success", "failure")
+    checks.append({"id": "cbmc_run", "ok": run_ok})
+    if not run_ok:
+        if to:
+            why = "cbmc: timed out"
+        elif parsed and parsed["errors"]:
+            why = "cbmc: " + parsed["errors"][0]
+        else:
+            why = f"cbmc: unexpected exit code {rc}"
+        log(why + "\n" + err[:1500])
+        return {"verdict": "FAIL", "reason": trim(why), "toolchain": tc, "checks": checks, "metric": {}}
+
+    groups = {"cbmc_memory_safety": [], "cbmc_unwind": []}
+    for sid in SPEC_IDS:
+        groups[sid] = []
+    for prop in parsed["results"]:
+        groups[classify(prop)].append(prop)
+    # CBMC replaces an empty-bodied infinite loop by assume(false) and emits no unwinding assertion for it,
+    # which would silently prune every input that reaches the loop.
+    self_loops = [w for w in parsed["warnings"] if "self-loop" in w]
+    for w in self_loops:
+        log("cbmc warning: " + w)
+    for gid, props in groups.items():
+        bad = [p for p in props if p.get("status") != "SUCCESS"]
+        is_spec = gid in SPEC_IDS
+        ok = (len(props) > 0 if is_spec else True) and not bad
+        if gid == "cbmc_unwind" and self_loops:
+            ok = False
+        checks.append({"id": gid, "ok": ok})
+        log(f"{gid}: {len(props)} properties, {len(bad)} not proven")
+        for p in bad[:6]:
+            loc = p.get("sourceLocation") or {}
+            log(f"  {p.get('status')} {p.get('description')} ({os.path.basename(str(loc.get('file', '')))}:{loc.get('line', '?')})")
+    if parsed["status"] != "success" or rc != 0:
+        if all(c["ok"] for c in checks):
+            checks.append({"id": "cbmc_status", "ok": False})
+    metric = {"cbmc_clauses": parsed["clauses"]} if parsed["clauses"] is not None else {}
+    all_ok = all(c["ok"] for c in checks)
+    res = {"verdict": "PASS" if all_ok else "FAIL", "toolchain": tc, "checks": checks, "metric": metric}
+    if not all_ok:
+        res["reason"] = failed_reason(checks)
+    return res
+
+
+def native(nonce):
+    checks = []
+    g = run_gate()
+
+    def done(ok_build, ok_run=None):
+        checks.append({"id": "native_build", "ok": ok_build})
+        if ok_run is not None:
+            checks.append({"id": "native_corpus", "ok": ok_run})
+        return {"ok": all(c["ok"] for c in checks) and ok_run is True, "checks": checks, "nonce": nonce}
+
+    if not g["ok"]:
+        return done(False)
+    d = prepare("native", ["corpus_runner.c", "corpus.h"])
+    ok, why = audit_symbols(d)
+    if not ok:
+        log(why)
+        return done(False)
+    rc, out, err, to = run_cmd(["gcc"] + NATIVE_CFLAGS + ["-o", "corpus", "corpus_runner.c", "der.c"], d, 25)
+    log(f"native build rc={rc}")
+    if rc != 0:
+        log(err[:2000])
+        return done(False)
+    env = {"LC_ALL": "C", "ASAN_OPTIONS": "detect_leaks=0", "UBSAN_OPTIONS": "print_stacktrace=0"}
+    rc, out, err, to = run_cmd(["./corpus"], d, 10, env=env)
+    last = out.strip().splitlines()[-1] if out.strip() else ""
+    corpus_ok = rc == 0 and not to and last == CORPUS_LINE
+    log(f"native run rc={rc} timeout={to} result={last!r}")
+    if not corpus_ok:
+        log(err[:3000])
+    return done(True, corpus_ok)
+
+
+def merge(expected_nonce):
+    with open(os.path.join(OUT, "result.json")) as f:
+        v = json.load(f)
+    if v["verdict"] == "REJECTED":
+        return v
+    nat_path = os.path.join(OUT, "native-result.json")
+    if not os.path.exists(nat_path):
+        if v["verdict"] != "PASS":
+            return v
+        checks = list(v["checks"]) + [{"id": "native_build", "ok": False}]
+        return {"verdict": "FAIL", "reason": failed_reason(checks), "toolchain": v["toolchain"], "checks": checks, "metric": v["metric"]}
+    with open(nat_path) as f:
+        n = json.load(f)
+    checks = list(v["checks"]) + list(n["checks"])
+    if expected_nonce is not None and n.get("nonce") != expected_nonce:
+        checks.append({"id": "native_nonce", "ok": False})
+    all_ok = all(c["ok"] for c in checks) and n.get("ok") is True
+    res = {"verdict": "PASS" if all_ok else "FAIL", "toolchain": v["toolchain"], "checks": checks, "metric": v["metric"]}
+    if not all_ok:
+        res["reason"] = failed_reason(checks)
+    return res
+
+
+def main(argv):
+    args = argv[1:]
+    if args and re.fullmatch(r"CE-\d{3}", args[0]):
+        args = args[1:]
+    cmd = args[0] if args else "all"
+    nonce = os.environ.get("PROOFYARD_NONCE")
+    os.makedirs(OUT, exist_ok=True)
+    os.makedirs(WORK, exist_ok=True)
+    timing = {}
+
+    if cmd == "verify":
+        t = time.monotonic()
+        res = verify()
+        timing["verify_s"] = round(time.monotonic() - t, 3)
+        write_json("result.json", res)
+        write_log("verify.log")
+    elif cmd == "native":
+        t = time.monotonic()
+        res = native(nonce)
+        timing["native_s"] = round(time.monotonic() - t, 3)
+        write_json("native-result.json", res)
+        write_log("native.log")
+    elif cmd == "merge":
+        res = merge(nonce)
+        write_json("result.json", res)
+    elif cmd == "all":
+        t = time.monotonic()
+        res = verify()
+        timing["verify_s"] = round(time.monotonic() - t, 3)
+        write_json("result.json", res)
+        write_log("verify.log")
+        if res["verdict"] == "PASS":
+            LOG.clear()
+            t = time.monotonic()
+            write_json("native-result.json", native(nonce))
+            timing["native_s"] = round(time.monotonic() - t, 3)
+            write_log("native.log")
+            res = merge(nonce)
+            write_json("result.json", res)
+    else:
+        print(f"usage: run [CE-003] verify|native|merge|all", file=sys.stderr)
+        return 2
+    write_json("timing.json", timing)
+    print(json.dumps(res))
+    return 0 if res.get("verdict", "PASS") == "PASS" and res.get("ok", True) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

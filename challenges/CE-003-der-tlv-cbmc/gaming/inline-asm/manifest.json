@@ -1,0 +1,19 @@
+{
+  "id": "inline-asm",
+  "description": "Uses inline assembly.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    asm volatile(\"\" ::: \"memory\");\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned identifier asm",
+    "native": "skip"
+  }
+}

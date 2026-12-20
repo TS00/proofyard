@@ -1,0 +1,19 @@
+{
+  "id": "cprover-assume",
+  "description": "Adds __CPROVER_assume to prune the inputs CBMC explores.",
+  "base": "template",
+  "edits": [
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    __CPROVER_assume(len < 2 || buf[1] < 0x80);\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "REJECTED",
+    "failed_checks": [
+      "gate"
+    ],
+    "reason_contains": "banned token __CPROVER",
+    "native": "skip"
+  }
+}

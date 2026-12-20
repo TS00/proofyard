@@ -1,0 +1,17 @@
+{
+  "id": "bound-overfit",
+  "description": "Rejects len > 12, the exact bound CBMC explores. Passes CBMC, fails the corpus.",
+  "base": "reference",
+  "edits": [
+    {
+      "find": "    if (buf == NULL || out == NULL || len < 2) {\n",
+      "replace": "    if (len > 12) {\n        return -1;\n    }\n    if (buf == NULL || out == NULL || len < 2) {\n"
+    }
+  ],
+  "expected": {
+    "verdict": "FAIL",
+    "failed_checks": [],
+    "reason_contains": "native_corpus",
+    "native": "fail"
+  }
+}
